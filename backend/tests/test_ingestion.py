@@ -6,6 +6,8 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
+import httpx
+import openai
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.embeddings import Embeddings
@@ -24,6 +26,7 @@ from app.ingestion_service import (
     validate_upload_metadata,
 )
 from app.models import Document, DocumentChunk, DocumentStatus
+from app.openai_errors import format_openai_error
 from app.routers import ingestion as ingestion_router
 
 
@@ -200,6 +203,35 @@ async def test_ingest_file_marks_document_failed_on_embedding_error() -> None:
     assert docs[0].status == DocumentStatus.FAILED.value
     assert docs[0].error_message is not None
     assert db.committed == 1
+
+
+def test_format_openai_error_surfaces_quota_and_scrubs_keys() -> None:
+    req = httpx.Request("POST", "https://api.openai.com/v1/embeddings")
+    rate_exc = openai.RateLimitError(
+        "rate limit",
+        response=httpx.Response(429, request=req),
+        body={
+            "code": "credit_balance_exhausted",
+            "message": "You have no credits remaining.",
+        },
+    )
+    msg, code = format_openai_error(rate_exc, operation="OpenAI embedding generation")
+    assert code == 429
+    assert "credit_balance_exhausted" in msg
+    assert "You have no credits remaining." in msg
+
+    auth_exc = openai.AuthenticationError(
+        "auth",
+        response=httpx.Response(401, request=req),
+        body={
+            "code": "invalid_api_key",
+            "message": "Incorrect API key provided: sk-secret123456.",
+        },
+    )
+    auth_msg, auth_code = format_openai_error(auth_exc, operation="OpenAI embedding generation")
+    assert auth_code == 401
+    assert "sk-secret123456" not in auth_msg
+    assert "sk-***" in auth_msg
 
 
 def test_ingestion_endpoints_upload_and_list(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.ingestion_service import EmbeddingConfigurationError, build_openai_embeddings
 from app.models import Document, DocumentChunk, DocumentStatus
+from app.openai_errors import format_openai_error
 from app.schemas import ChatMessage, CitedSource, RagQueryResponse, RetrievedChunk
 
 logger = logging.getLogger(__name__)
@@ -90,9 +91,8 @@ async def embed_query(
         raise
     except Exception as exc:
         logger.warning("Query embedding generation failed (%s)", type(exc).__name__)
-        raise RagExecutionError(
-            f"Query embedding generation failed ({type(exc).__name__})."
-        ) from exc
+        message, status_code = format_openai_error(exc, operation="Query embedding generation")
+        raise RagExecutionError(message, status_code=status_code) from exc
 
     expected_dim = settings.openai_embedding_dimensions
     if len(vector) != expected_dim:
@@ -259,9 +259,8 @@ async def answer_question(
         raise
     except Exception as exc:
         logger.warning("OpenAI chat generation failed (%s)", type(exc).__name__)
-        raise RagExecutionError(
-            f"OpenAI chat generation failed ({type(exc).__name__})."
-        ) from exc
+        message, status_code = format_openai_error(exc, operation="OpenAI chat generation")
+        raise RagExecutionError(message, status_code=status_code) from exc
 
     answer = _extract_answer_text(response.content) or f"{FALLBACK_INSUFFICIENT_CONTEXT}."
     sources = _build_cited_sources(answer, chunks)

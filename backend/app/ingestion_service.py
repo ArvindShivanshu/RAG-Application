@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.models import Document, DocumentChunk, DocumentStatus
+from app.openai_errors import format_openai_error
 
 logger = logging.getLogger(__name__)
 
@@ -73,8 +74,13 @@ class EmbeddingConfigurationError(IngestionError):
 class EmbeddingGenerationError(IngestionError):
     """Raised when OpenAI embedding generation or database persistence fails."""
 
-    def __init__(self, message: str = "Failed to generate embeddings for document.") -> None:
-        super().__init__(message, status_code=502)
+    def __init__(
+        self,
+        message: str = "Failed to generate embeddings for document.",
+        *,
+        status_code: int = 502,
+    ) -> None:
+        super().__init__(message, status_code=status_code)
 
 
 def validate_filename_and_extension(filename: str | None) -> tuple[str, str]:
@@ -216,9 +222,8 @@ async def generate_embeddings(
         raise
     except Exception as exc:
         logger.warning("OpenAI embedding generation failed (%s)", type(exc).__name__)
-        raise EmbeddingGenerationError(
-            f"OpenAI embedding generation failed ({type(exc).__name__})."
-        ) from exc
+        message, status_code = format_openai_error(exc, operation="OpenAI embedding generation")
+        raise EmbeddingGenerationError(message, status_code=status_code) from exc
 
     if len(vectors) != len(chunks):
         raise EmbeddingGenerationError("Embedding count did not match chunk count.")
