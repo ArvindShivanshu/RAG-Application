@@ -76,6 +76,7 @@ export interface UiChatEntry {
 export interface ChatSession {
   id: string;
   title: string;
+  titleGenerated?: boolean;
   messages: UiChatEntry[];
   documentIds: string[];
   createdAt: string;

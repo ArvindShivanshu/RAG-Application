@@ -2,6 +2,19 @@
 @import "katex/dist/katex.min.css";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  a[href] {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+}
+
 :root {
   --rb-radius: 10px;
   --rb-r-xs: max(0px, calc(var(--rb-radius) - 6px));

@@ -11,8 +11,13 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.rag_service import RagError, answer_question, stream_answer_question
-from app.schemas import RagQueryRequest, RagQueryResponse
+from app.rag_service import (
+    RagError,
+    answer_question,
+    generate_chat_title,
+    stream_answer_question,
+)
+from app.schemas import ChatTitleRequest, ChatTitleResponse, RagQueryRequest, RagQueryResponse
 
 router = APIRouter(prefix="/api/rag", tags=["rag"])
 
@@ -70,3 +75,18 @@ async def stream_rag(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@router.post(
+    "/title",
+    response_model=ChatTitleResponse,
+    summary="Generate a concise topic title for a conversation",
+)
+async def create_chat_title(payload: ChatTitleRequest) -> ChatTitleResponse:
+    """Generate a short topic title from the first conversation turn and documents."""
+    title = await generate_chat_title(
+        question=payload.question,
+        answer=payload.answer,
+        filenames=payload.filenames,
+    )
+    return ChatTitleResponse(title=title)

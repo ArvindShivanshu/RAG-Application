@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from collections.abc import AsyncIterator, Sequence
 from typing import Any
@@ -32,9 +33,9 @@ FALLBACK_INSUFFICIENT_CONTEXT = "I don't have enough information in the uploaded
 RAG_SYSTEM_PROMPT = (
     "You are a strict Retrieval-Augmented Generation (RAG) assistant.\n"
     "You MUST follow these rules without exception:\n"
-    "1. Answer the user's question ONLY using the provided context below.\n"
-    "2. Do NOT use external knowledge, guess, or infer facts absent from the context.\n"
-    "3. If the answer is not present in the provided context, respond with:\n"
+    "1. Interpret the user's latest question in light of the conversation history (resolving short follow-ups such as 'why', 'tell me why', 'how', or pronouns back to the preceding topic), and answer ONLY using facts present in the provided Context below.\n"
+    "2. Synthesize relevant supporting reasons or contributing details found anywhere in the provided Context; do NOT use external knowledge or invent facts absent from the context.\n"
+    "3. Only if neither the answer nor relevant supporting facts appear in the provided Context, respond with:\n"
     f'   "{FALLBACK_INSUFFICIENT_CONTEXT}."\n'
     "4. When the answer is present, cite source filenames concisely (e.g., [example.pdf]) once per relevant section rather than repeating the same citation tag on every consecutive bullet point.\n"
     '5. When the answer is present (and NOT the fallback message above), conclude after a blank line with one brief plain-text follow-up question starting verbatim with "Would you like to know " that asks about a related detail directly covered in the provided context (no markdown bolding or bullets on this line).\n'
@@ -43,6 +44,49 @@ RAG_SYSTEM_PROMPT = (
     "Context:\n"
     "{context}"
 )
+
+_FOLLOWUP_CUE_RE = re.compile(
+    r"\b(why|explain|elaborate|clarify|meaning|reason|because|how come|how so|"
+    r"more about|it|its|this|that|these|those|they|them|their|there|such|"
+    r"above|earlier|previous|same)\b",
+    re.IGNORECASE,
+)
+
+
+def _strip_followup_tail(text: str) -> str:
+    """Remove trailing citation brackets and follow-up suggestions from assistant snippets."""
+    lines = [line.strip() for line in text.strip().splitlines() if line.strip()]
+    if lines and re.match(r"^(?:[-*]\s*)?\*{0,2}would you like to know\b", lines[-1], re.IGNORECASE):
+        lines = lines[:-1]
+    cleaned = re.sub(r"\[[^\]\n]+\.(?:pdf|txt|md)\]", "", " ".join(lines), flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _build_retrieval_query(
+    question: str,
+    chat_history: Sequence[ChatMessage],
+) -> str:
+    """Enrich short or referential follow-up questions with recent turn context for retrieval."""
+    if not chat_history:
+        return question
+
+    words = question.split()
+    is_followup = len(words) <= 3 or bool(_FOLLOWUP_CUE_RE.search(question))
+    if not is_followup:
+        return question
+
+    last_user = next((m.content.strip() for m in reversed(chat_history) if m.role == "user"), "")
+    last_assistant = next(
+        (_strip_followup_tail(m.content) for m in reversed(chat_history) if m.role == "assistant"),
+        "",
+    )
+    parts: list[str] = []
+    if last_user:
+        parts.append(last_user)
+    if last_assistant:
+        parts.append(last_assistant[:360])
+    parts.append(question)
+    return "\n".join(parts)
 
 
 class RagError(Exception):
@@ -276,7 +320,8 @@ async def _prepare_rag_context(
     if document_ids is not None and len(document_ids) == 0:
         return [], []
 
-    query_vector = await embed_query(cleaned_question, embeddings_client=embeddings_client)
+    retrieval_query = _build_retrieval_query(cleaned_question, chat_history)
+    query_vector = await embed_query(retrieval_query, embeddings_client=embeddings_client)
     chunks = await retrieve_relevant_chunks(
         db,
         query_vector,
@@ -420,3 +465,81 @@ async def stream_answer_question(
         yield {"event": "done", "data": final_payload}
     except RagError as exc:
         yield {"event": "error", "data": {"detail": str(exc), "status_code": exc.status_code}}
+
+
+_CHAT_TITLE_SYSTEM_PROMPT = (
+    "You generate ultra-concise 3 to 5 word topic titles for a document Q&A chat sidebar.\n"
+    "Rules:\n"
+    "- Base the title strictly on the facts in the User question, Assistant summary, and Document names.\n"
+    "- NEVER invent locations, countries, regions, or entities (for example, do NOT say 'US' or 'American' unless explicitly stated in the snippet).\n"
+    "- Do NOT echo generic questions like 'What is this about'; summarize the subject instead.\n"
+    "- Return ONLY plain text (no quotes, markdown, colons, or trailing punctuation) under 45 characters."
+)
+
+
+def _fallback_chat_title(answer: str, filenames: Sequence[str], question: str) -> str:
+    """Derive a clean topic title locally if LLM title generation is unavailable."""
+    cleaned_answer = _strip_followup_tail(answer)
+    if (
+        cleaned_answer
+        and FALLBACK_INSUFFICIENT_CONTEXT.lower() not in cleaned_answer.lower()
+    ):
+        trimmed = re.sub(
+            r"^(?:based on (?:the )?(?:provided )?documents?,?\s*|here (?:is|are)\s+)",
+            "",
+            cleaned_answer,
+            flags=re.IGNORECASE,
+        ).strip()
+        first_clause = re.split(r"[.!?\n:]", trimmed, maxsplit=1)[0].strip()
+        words = first_clause.split()[:6]
+        if len(words) >= 3:
+            candidate = " ".join(words).strip(" ,;:-")
+            return candidate[:48].rstrip()
+
+    if filenames:
+        stem = re.sub(r"\.[^.]+$", "", filenames[0])
+        humanized = re.sub(r"[_-]+", " ", stem).strip()
+        if humanized:
+            return humanized[:48].title()
+
+    q_words = question.strip().rstrip("?!.").split()[:5]
+    return (" ".join(q_words) or "Untitled chat")[:48]
+
+
+async def generate_chat_title(
+    *,
+    question: str,
+    answer: str = "",
+    filenames: Sequence[str] = (),
+    chat_model: BaseChatModel | None = None,
+) -> str:
+    """Generate a concise descriptive topic title for a chat thread."""
+    fallback = _fallback_chat_title(answer, filenames, question)
+    try:
+        candidates = _resolve_chat_candidates(chat_model)
+    except RagError:
+        return fallback
+
+    docs_label = ", ".join(filenames) if filenames else "None"
+    snippet = _strip_followup_tail(answer)[:500]
+    prompt = (
+        f"Documents: {docs_label}\n"
+        f"User question: {question.strip()[:300]}\n"
+        f"Assistant summary: {snippet or 'N/A'}"
+    )
+    try:
+        response = await _invoke_with_fallback(
+            candidates,
+            [
+                SystemMessage(content=_CHAT_TITLE_SYSTEM_PROMPT),
+                HumanMessage(content=prompt),
+            ],
+        )
+        raw = _extract_answer_text(response.content)
+        cleaned = re.sub(r'^["\'`*\s]+|["\'`*.:;!\s]+$', "", raw)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        if 3 <= len(cleaned) <= 60:
+            return cleaned
+    except Exception:
+        pass
+    return fallback

@@ -149,7 +149,7 @@ class Settings(BaseSettings):
         alias="OPENAI_CHAT_TEMPERATURE",
     )
 
-    rag_top_k: int = Field(default=4, ge=1, le=20, alias="RAG_TOP_K")
+    rag_top_k: int = Field(default=6, ge=1, le=20, alias="RAG_TOP_K")
     cors_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"],
         alias="CORS_ORIGINS",

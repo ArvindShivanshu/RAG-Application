@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   deleteDocument,
   extractErrorMessage,
+  fetchChatTitle,
   fetchDocuments,
   fetchHealth,
   streamRag,
@@ -34,6 +35,7 @@ function createEmptyChat(): ChatSession {
   return {
     id: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     title: "New chat",
+    titleGenerated: false,
     messages: [],
     documentIds: [],
     createdAt: now,
@@ -41,11 +43,24 @@ function createEmptyChat(): ChatSession {
   };
 }
 
-function deriveChatTitle(messages: UiChatEntry[], fallback = "New chat"): string {
-  const firstUserMsg = messages.find((msg) => msg.role === "user" && msg.content.trim().length > 0);
-  if (!firstUserMsg) return fallback;
-  const cleaned = firstUserMsg.content.replace(/\s+/g, " ").trim();
-  return cleaned.length > 48 ? `${cleaned.slice(0, 48).trimEnd()}…` : cleaned;
+function humanizeFilename(filename: string): string {
+  const stem = filename.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
+  if (!stem) return "Document chat";
+  const words = stem.split(/\s+/).slice(0, 6);
+  const title = words
+    .map((word) => (word === word.toUpperCase() ? word : word.charAt(0).toUpperCase() + word.slice(1)))
+    .join(" ");
+  return title.length > 44 ? `${title.slice(0, 44).trimEnd()}…` : title;
+}
+
+function deriveProvisionalTitle(
+  filenames: string[],
+  currentTitle: string
+): string {
+  if (filenames.length > 0) {
+    return humanizeFilename(filenames[0]);
+  }
+  return currentTitle === "New chat" ? "Document conversation" : currentTitle;
 }
 
 function sanitizeMessagesForStorage(messages: UiChatEntry[]): UiChatEntry[] {
@@ -76,6 +91,7 @@ function loadStoredChatState(): {
           .map((item) => ({
             id: item.id,
             title: typeof item.title === "string" && item.title.trim() ? item.title : "New chat",
+            titleGenerated: Boolean(item.titleGenerated),
             messages: Array.isArray(item.messages) ? item.messages : [],
             documentIds: Array.isArray(item.documentIds) ? item.documentIds : [],
             createdAt: typeof item.createdAt === "string" ? item.createdAt : new Date().toISOString(),
@@ -122,6 +138,27 @@ export function App() {
 
   const abortRef = useRef<AbortController | null>(null);
   const adoptedInitialDocsRef = useRef<boolean>(initialStateRef.current.hadStoredKey);
+  const titleRequestsRef = useRef<Set<string>>(new Set());
+
+  const requestGeneratedChatTitle = useCallback(
+    async (chatId: string, question: string, answer: string, filenames: string[]) => {
+      if (!question.trim() || titleRequestsRef.current.has(chatId)) return;
+      titleRequestsRef.current.add(chatId);
+      try {
+        const title = await fetchChatTitle(question, answer, filenames);
+        if (title && title.trim()) {
+          setChats((prev) =>
+            prev.map((chat) =>
+              chat.id === chatId ? { ...chat, title: title.trim(), titleGenerated: true } : chat
+            )
+          );
+        }
+      } catch {
+        // Keep provisional title cleanly if title generation request fails
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -202,6 +239,22 @@ export function App() {
   }, [allDocuments, loadDocuments]);
 
   useEffect(() => {
+    const docsById = new Map(allDocuments.map((d) => [d.id, d.filename]));
+    for (const chat of chats) {
+      if (chat.titleGenerated) continue;
+      const firstUser = chat.messages.find((m) => m.role === "user" && m.content.trim().length > 0);
+      const firstAssistant = chat.messages.find(
+        (m) => m.role === "assistant" && !m.isStreaming && !m.isError && m.content.trim().length > 0
+      );
+      if (!firstUser || !firstAssistant) continue;
+      const filenames = chat.documentIds
+        .map((id) => docsById.get(id))
+        .filter((name): name is string => Boolean(name));
+      void requestGeneratedChatTitle(chat.id, firstUser.content, firstAssistant.content, filenames);
+    }
+  }, [chats, allDocuments, requestGeneratedChatTitle]);
+
+  useEffect(() => {
     return () => {
       abortRef.current?.abort();
     };
@@ -231,6 +284,10 @@ export function App() {
             chat.id === targetChatId && !chat.documentIds.includes(uploaded.id)
               ? {
                   ...chat,
+                  title:
+                    !chat.titleGenerated && chat.title === "New chat"
+                      ? humanizeFilename(uploaded.filename)
+                      : chat.title,
                   documentIds: [uploaded.id, ...chat.documentIds],
                   updatedAt: new Date().toISOString(),
                 }
@@ -395,6 +452,9 @@ export function App() {
       .slice(-10)
       .map((msg) => ({ role: msg.role, content: msg.content }));
 
+    const activeFilenames = activeDocuments.map((doc) => doc.filename);
+    const shouldGenerateTitle = !activeChat.titleGenerated;
+
     const updateChatMessages = (updater: (msgs: UiChatEntry[]) => UiChatEntry[]) => {
       setChats((prev) =>
         prev.map((chat) => {
@@ -402,7 +462,7 @@ export function App() {
           const nextMsgs = updater(chat.messages);
           return {
             ...chat,
-            title: deriveChatTitle(nextMsgs, chat.title),
+            title: chat.titleGenerated ? chat.title : deriveProvisionalTitle(activeFilenames, chat.title),
             messages: nextMsgs,
             updatedAt: new Date().toISOString(),
           };
@@ -425,12 +485,13 @@ export function App() {
     let earlyChunks: RetrievedChunk[] = [];
 
     const finishAssistantMessage = () => {
+      const completedAnswer = finalPayload?.answer ?? shownText;
       updateChatMessages((msgs) =>
         msgs.map((msg) =>
           msg.id === assistantId
             ? {
                 ...msg,
-                content: finalPayload?.answer ?? shownText,
+                content: completedAnswer,
                 sources: finalPayload?.sources ?? [],
                 chunks: finalPayload?.chunks ?? earlyChunks,
                 isStreaming: false,
@@ -441,6 +502,17 @@ export function App() {
       setIsQuerying(false);
       if (abortRef.current === controller) {
         abortRef.current = null;
+      }
+      if (shouldGenerateTitle && completedAnswer.trim()) {
+        const firstQuestion =
+          activeChat.messages.find((m) => m.role === "user")?.content ?? question;
+        const citedNames = finalPayload?.sources?.map((s) => s.filename).filter(Boolean) ?? [];
+        void requestGeneratedChatTitle(
+          targetChatId,
+          firstQuestion,
+          completedAnswer,
+          citedNames.length > 0 ? citedNames : activeFilenames
+        );
       }
     };
 

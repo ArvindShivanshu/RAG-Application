@@ -64,6 +64,19 @@ export async function queryRag(
   return data;
 }
 
+export async function fetchChatTitle(
+  question: string,
+  answer: string,
+  filenames: string[] = []
+): Promise<string> {
+  const { data } = await apiClient.post<{ title: string }>("/rag/title", {
+    question,
+    answer,
+    filenames,
+  });
+  return data.title;
+}
+
 export interface StreamRagCallbacks {
   onStatus?: (stage: StreamStage) => void;
   onContext?: (chunks: RetrievedChunk[]) => void;

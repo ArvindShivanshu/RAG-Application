@@ -96,3 +96,17 @@ class RagQueryResponse(BaseModel):
     answer: str
     sources: list[CitedSource]
     chunks: list[RetrievedChunk]
+
+
+class ChatTitleRequest(BaseModel):
+    """Request payload for generating a concise chat session title."""
+
+    question: str = Field(min_length=1, max_length=2000)
+    answer: str = Field(default="", max_length=8000)
+    filenames: list[str] = Field(default_factory=list, max_length=20)
+
+
+class ChatTitleResponse(BaseModel):
+    """Concise generated title for a chat conversation."""
+
+    title: str

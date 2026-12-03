@@ -23,6 +23,7 @@ from app.rag_service import (
     RagConfigurationError,
     _invoke_with_fallback,
     answer_question,
+    generate_chat_title,
     retrieve_relevant_chunks,
     stream_answer_question,
 )
@@ -397,3 +398,50 @@ async def test_retrieve_relevant_chunks_scopes_by_document_ids() -> None:
     await retrieve_relevant_chunks(db, query_vec, document_ids=[doc_id])  # type: ignore[arg-type]
     assert len(db.statements) == 1
     assert "documents.id IN" in str(db.statements[0])
+
+
+async def test_followup_why_enriches_retrieval_query_with_history() -> None:
+    rows = _sample_rows()
+    db = _FakeAsyncSession(rows)
+    embeddings = _FakeEmbeddings(dims=settings.openai_embedding_dimensions)
+    chat_model = _FakeChatModel(
+        reply_text="HNSW is faster because it uses hierarchical navigable small world graphs [pgvector.md].",
+        recorded_messages=[],
+    )
+
+    await answer_question(
+        db,  # type: ignore[arg-type]
+        question="tell me why",
+        chat_history=[
+            ChatMessage(role="user", content="Which index should I pick for low latency?"),
+            ChatMessage(role="assistant", content="HNSW offers lower query latency than IVFFlat."),
+        ],
+        embeddings_client=embeddings,
+        chat_model=chat_model,
+    )
+
+    assert len(embeddings.queries) == 1
+    retrieval_q = embeddings.queries[0]
+    assert "Which index should I pick for low latency?" in retrieval_q
+    assert "HNSW offers lower query latency" in retrieval_q
+    assert "tell me why" in retrieval_q
+
+
+async def test_generate_chat_title_uses_model_and_fallback() -> None:
+    chat_model = _FakeChatModel(reply_text='"India Land Marketplace Validation."', recorded_messages=[])
+    generated = await generate_chat_title(
+        question="what is this about?",
+        answer="A marketplace connecting land buyers, sellers, and brokers in India.",
+        filenames=["idea_validation.pdf"],
+        chat_model=chat_model,
+    )
+    assert generated == "India Land Marketplace Validation"
+
+    failing_model = _TransientFailingChatModel()
+    fallback = await generate_chat_title(
+        question="what is this about?",
+        answer=f"{FALLBACK_INSUFFICIENT_CONTEXT}.",
+        filenames=["idea_validation.pdf"],
+        chat_model=failing_model,
+    )
+    assert fallback == "Idea Validation"
