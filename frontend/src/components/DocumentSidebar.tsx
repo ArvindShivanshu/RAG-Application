@@ -6,15 +6,20 @@ import {
   FileCode2,
   FileText,
   Loader2,
+  MessageSquare,
   Plus,
   RefreshCw,
+  SquarePen,
   Trash2,
 } from "lucide-react";
 
-import type { DocumentRecord, HealthStatus } from "../types/rag";
+import type { ChatSession, DocumentRecord, HealthStatus } from "../types/rag";
 
 interface DocumentSidebarProps {
   documents: DocumentRecord[];
+  chats: ChatSession[];
+  activeChatId: string;
+  isQuerying: boolean;
   uploadingFiles: string[];
   loadingDocs: boolean;
   deletingDocId: string | null;
@@ -25,6 +30,9 @@ interface DocumentSidebarProps {
   onUploadFiles: (files: FileList | File[]) => Promise<void>;
   onDeleteDocument: (documentId: string) => Promise<void>;
   onClearDocuments: () => Promise<void>;
+  onNewChat: () => void;
+  onSelectChat: (chatId: string) => void;
+  onDeleteChat: (chatId: string) => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -48,33 +56,30 @@ function formatTimestamp(iso: string): string {
 function FileTypeIcon({ filename }: { filename: string }) {
   const lower = filename.toLowerCase();
   if (lower.endsWith(".md")) {
-    return <FileCode2 className="h-3.5 w-3.5 shrink-0 text-zinc-400" />;
+    return <FileCode2 className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />;
   }
-  if (lower.endsWith(".pdf")) {
-    return <FileText className="h-3.5 w-3.5 shrink-0 text-zinc-400" />;
-  }
-  return <FileText className="h-3.5 w-3.5 shrink-0 text-zinc-400" />;
+  return <FileText className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />;
 }
 
 function StatusBadge({ status }: { status: string }) {
   if (status === "indexed") {
     return (
-      <span className="inline-flex shrink-0 items-center gap-1 rounded-[var(--rb-r-xs)] border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-medium text-emerald-400">
-        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-[var(--rb-r-xs)] border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-emerald-400">
+        <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
         Indexed
       </span>
     );
   }
   if (status === "pending" || status === "processing") {
     return (
-      <span className="inline-flex shrink-0 items-center gap-1 rounded-[var(--rb-r-xs)] border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
-        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-[var(--rb-r-xs)] border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-amber-300">
+        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500 dark:bg-amber-400" />
         {status === "pending" ? "Pending" : "Indexing"}
       </span>
     );
   }
   return (
-    <span className="inline-flex shrink-0 items-center gap-1 rounded-[var(--rb-r-xs)] border border-rose-500/20 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-medium text-rose-300">
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-[var(--rb-r-xs)] border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
       Failed
     </span>
   );
@@ -82,6 +87,9 @@ function StatusBadge({ status }: { status: string }) {
 
 export function DocumentSidebar({
   documents,
+  chats,
+  activeChatId,
+  isQuerying,
   uploadingFiles,
   loadingDocs,
   deletingDocId,
@@ -92,6 +100,9 @@ export function DocumentSidebar({
   onUploadFiles,
   onDeleteDocument,
   onClearDocuments,
+  onNewChat,
+  onSelectChat,
+  onDeleteChat,
   onRefresh,
 }: DocumentSidebarProps) {
   const [isDragging, setIsDragging] = useState(false);
@@ -130,15 +141,19 @@ export function DocumentSidebar({
   const activeProvider = health?.llm_provider === "openai" ? "OpenAI" : "Gemini";
   const missingKeyVar = health?.llm_provider === "openai" ? "OPENAI_API_KEY" : "GEMINI_API_KEY";
 
+  const visibleChats = chats.filter(
+    (chat) => chat.messages.length > 0 || (chat.documentIds.length > 0 && chat.id !== activeChatId)
+  );
+
   return (
-    <aside className="flex max-h-[45vh] w-full shrink-0 flex-col border-b border-white/[0.08] bg-[#0a0a0c] md:h-full md:max-h-none md:w-72 md:border-r md:border-b-0 lg:w-80">
-      <div className="flex h-14 shrink-0 items-center justify-between border-b border-white/[0.08] px-4">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--rb-r-sm)] bg-white text-xs font-semibold text-zinc-950">
+    <aside className="flex max-h-[45vh] w-full shrink-0 flex-col border-b border-zinc-200 bg-zinc-50 md:h-full md:max-h-none md:w-72 md:border-r md:border-b-0 lg:w-80 dark:border-white/[0.08] dark:bg-[#0a0a0c]">
+      <div className="flex h-14 shrink-0 items-center justify-between border-b border-zinc-200 px-4 dark:border-white/[0.08]">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--rb-r-sm)] bg-zinc-950 text-xs font-semibold text-white dark:bg-white dark:text-zinc-950">
             R
           </div>
           <div className="min-w-0">
-            <h1 className="truncate text-sm font-medium tracking-tight text-zinc-100">
+            <h1 className="truncate text-sm font-medium tracking-tight text-zinc-950 dark:text-zinc-100">
               Knowledge Base
             </h1>
             <p className="truncate text-[11px] text-zinc-500">
@@ -146,33 +161,46 @@ export function DocumentSidebar({
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => void onRefresh()}
-          disabled={loadingDocs || clearingDocs}
-          title="Refresh documents"
-          className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--rb-r-sm)] border border-white/[0.08] bg-white/[0.03] text-zinc-400 transition hover:bg-white/[0.08] hover:text-zinc-100 disabled:opacity-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loadingDocs ? "animate-spin" : ""}`} />
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onNewChat}
+            disabled={isQuerying}
+            title="New chat"
+            aria-label="New chat"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-50 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-400 dark:hover:bg-white/[0.08] dark:hover:text-zinc-100"
+          >
+            <SquarePen className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void onRefresh()}
+            disabled={loadingDocs || clearingDocs}
+            title="Refresh documents"
+            aria-label="Refresh documents"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-50 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-400 dark:hover:bg-white/[0.08] dark:hover:text-zinc-100"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loadingDocs ? "animate-spin" : ""}`} />
+          </button>
+        </div>
       </div>
 
-      <div className="shrink-0 border-b border-white/[0.08] px-4 py-2 text-[11px]">
+      <div className="shrink-0 border-b border-zinc-200 px-4 py-2 text-[11px] dark:border-white/[0.08]">
         {health ? (
           <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-zinc-400">
-              <Database className="h-3 w-3 text-zinc-500" />
+            <span className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
+              <Database className="h-3 w-3 text-zinc-400 dark:text-zinc-500" />
               {health.database === "connected" && health.pgvector_enabled
                 ? `pgvector ${health.pgvector_version ?? "ready"}`
                 : "Database unavailable"}
             </span>
             {health.status === "ok" ? (
-              <span className="inline-flex items-center gap-1 text-emerald-400">
+              <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
                 <CheckCircle2 className="h-3 w-3" />
                 Online
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 text-amber-400">
+              <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400">
                 <AlertCircle className="h-3 w-3" />
                 Degraded
               </span>
@@ -182,7 +210,7 @@ export function DocumentSidebar({
           <span className="text-zinc-500">Checking backend…</span>
         )}
         {health && !aiReady && (
-          <p className="mt-2 rounded-[var(--rb-r-sm)] border border-amber-500/20 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
+          <p className="mt-2 rounded-[var(--rb-r-sm)] border border-amber-300/70 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
             Set <code className="font-mono">{missingKeyVar}</code> in{" "}
             <code className="font-mono">.env</code> to index and query.
           </p>
@@ -205,8 +233,8 @@ export function DocumentSidebar({
           onDrop={(e) => void handleDrop(e)}
           className={`flex cursor-pointer items-center justify-between gap-3 rounded-[var(--rb-r-lg)] border border-dashed px-3.5 py-3 transition ${
             isDragging
-              ? "border-white/40 bg-white/[0.06]"
-              : "border-white/[0.12] bg-white/[0.02] hover:border-white/25 hover:bg-white/[0.04]"
+              ? "border-zinc-900 bg-zinc-100 dark:border-white/40 dark:bg-white/[0.06]"
+              : "border-zinc-300 bg-white hover:border-zinc-400 hover:bg-zinc-100/70 dark:border-white/[0.12] dark:bg-white/[0.02] dark:hover:border-white/25 dark:hover:bg-white/[0.04]"
           }`}
         >
           <input
@@ -218,12 +246,12 @@ export function DocumentSidebar({
             className="hidden"
           />
           <div className="min-w-0 text-left">
-            <p className="text-xs font-medium text-zinc-200">
+            <p className="text-xs font-medium text-zinc-900 dark:text-zinc-200">
               {uploadingFiles.length > 0 ? "Indexing files…" : "Add documents"}
             </p>
             <p className="text-[11px] text-zinc-500">Drop PDF, TXT, or Markdown</p>
           </div>
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--rb-r-sm)] border border-white/[0.08] bg-zinc-900 text-zinc-300">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--rb-r-sm)] border border-zinc-200 bg-zinc-50 text-zinc-700 dark:border-white/[0.08] dark:bg-zinc-900 dark:text-zinc-300">
             {uploadingFiles.length > 0 ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
@@ -233,12 +261,12 @@ export function DocumentSidebar({
         </div>
 
         {uploadError && (
-          <div className="mt-2.5 flex items-start justify-between gap-2 rounded-[var(--rb-r-md)] border border-rose-500/20 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+          <div className="mt-2.5 flex items-start justify-between gap-2 rounded-[var(--rb-r-md)] border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-200">
             <span className="break-words">{uploadError}</span>
             <button
               type="button"
               onClick={onDismissError}
-              className="shrink-0 text-rose-300 hover:text-white"
+              className="shrink-0 text-rose-500 hover:text-rose-800 dark:text-rose-300 dark:hover:text-white"
               aria-label="Dismiss error"
             >
               ×
@@ -248,9 +276,9 @@ export function DocumentSidebar({
       </div>
 
       <div className="flex shrink-0 items-center justify-between px-4 pb-2">
-        <div className="flex items-center gap-2 text-[11px] font-medium text-zinc-400">
+        <div className="flex items-center gap-2 text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
           <span>Pinned sources</span>
-          <span className="rounded-[var(--rb-r-xs)] bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+          <span className="rounded-[var(--rb-r-xs)] bg-zinc-200/80 px-1.5 py-0.5 font-mono text-[10px] text-zinc-800 dark:bg-white/[0.06] dark:text-zinc-300">
             {documents.length}
           </span>
         </div>
@@ -260,8 +288,8 @@ export function DocumentSidebar({
             type="button"
             onClick={() => void onClearDocuments()}
             disabled={clearingDocs || uploadingFiles.length > 0}
-            title="Clear all uploaded documents"
-            className="inline-flex items-center gap-1 rounded-[var(--rb-r-xs)] px-1.5 py-0.5 text-[11px] text-zinc-400 transition hover:bg-white/[0.06] hover:text-rose-300 disabled:opacity-50"
+            title="Clear documents for this chat"
+            className="inline-flex items-center gap-1 rounded-[var(--rb-r-xs)] px-1.5 py-0.5 text-[11px] text-zinc-500 transition hover:bg-zinc-200/70 hover:text-rose-600 disabled:opacity-50 dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-rose-300"
           >
             {clearingDocs ? (
               <Loader2 className="h-3 w-3 animate-spin" />
@@ -277,12 +305,12 @@ export function DocumentSidebar({
         {uploadingFiles.map((name, idx) => (
           <div
             key={`uploading-${name}-${idx}`}
-            className="rounded-[var(--rb-r-md)] border border-white/[0.08] bg-white/[0.03] px-3 py-2.5"
+            className="rounded-[var(--rb-r-md)] border border-zinc-200 bg-white px-3 py-2.5 dark:border-white/[0.08] dark:bg-white/[0.03]"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
                 <FileTypeIcon filename={name} />
-                <span className="truncate text-xs font-medium text-zinc-200">{name}</span>
+                <span className="truncate text-xs font-medium text-zinc-900 dark:text-zinc-200">{name}</span>
               </div>
               <StatusBadge status="processing" />
             </div>
@@ -291,8 +319,8 @@ export function DocumentSidebar({
         ))}
 
         {documents.length === 0 && uploadingFiles.length === 0 ? (
-          <div className="rounded-[var(--rb-r-md)] border border-dashed border-white/[0.08] px-3 py-6 text-center">
-            <p className="text-xs font-medium text-zinc-300">No sources yet</p>
+          <div className="rounded-[var(--rb-r-md)] border border-dashed border-zinc-200 bg-white/60 px-3 py-5 text-center dark:border-white/[0.08] dark:bg-transparent">
+            <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">No sources in this chat</p>
             <p className="mt-1 text-[11px] text-zinc-500">
               Upload files above to index chunks.
             </p>
@@ -303,14 +331,14 @@ export function DocumentSidebar({
             return (
               <div
                 key={doc.id}
-                className="group rounded-[var(--rb-r-md)] border border-white/[0.06] bg-white/[0.02] px-3 py-2.5 transition hover:border-white/[0.12] hover:bg-white/[0.04]"
+                className="group rounded-[var(--rb-r-md)] border border-zinc-200 bg-white px-3 py-2.5 transition hover:border-zinc-300 hover:bg-zinc-50/70 dark:border-white/[0.06] dark:bg-white/[0.02] dark:hover:border-white/[0.12] dark:hover:bg-white/[0.04]"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <FileTypeIcon filename={doc.filename} />
                     <span
                       title={doc.filename}
-                      className="truncate text-xs font-medium text-zinc-200"
+                      className="truncate text-xs font-medium text-zinc-900 dark:text-zinc-200"
                     >
                       {doc.filename}
                     </span>
@@ -323,7 +351,7 @@ export function DocumentSidebar({
                       disabled={isDeleting || clearingDocs}
                       title={`Remove ${doc.filename}`}
                       aria-label={`Remove ${doc.filename}`}
-                      className="rounded-[var(--rb-r-xs)] p-1 text-zinc-500 transition hover:bg-white/[0.08] hover:text-rose-300 disabled:opacity-50"
+                      className="rounded-[var(--rb-r-xs)] p-1 text-zinc-400 transition hover:bg-zinc-100 hover:text-rose-600 disabled:opacity-50 dark:text-zinc-500 dark:hover:bg-white/[0.08] dark:hover:text-rose-300"
                     >
                       {isDeleting ? (
                         <Loader2 className="h-3 w-3 animate-spin" />
@@ -343,7 +371,7 @@ export function DocumentSidebar({
                 </div>
 
                 {doc.status === "failed" && doc.error_message && (
-                  <p className="mt-1 truncate text-[11px] text-rose-300" title={doc.error_message}>
+                  <p className="mt-1 truncate text-[11px] text-rose-600 dark:text-rose-300" title={doc.error_message}>
                     {doc.error_message}
                   </p>
                 )}
@@ -352,6 +380,65 @@ export function DocumentSidebar({
           })
         )}
       </div>
+
+      {visibleChats.length > 0 && (
+        <div className="shrink-0 border-t border-zinc-200 px-3 py-2.5 dark:border-white/[0.08]">
+          <div className="mb-1.5 flex items-center justify-between px-1">
+            <div className="flex items-center gap-2 text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
+              <span>Chat history</span>
+              <span className="rounded-[var(--rb-r-xs)] bg-zinc-200/80 px-1.5 py-0.5 font-mono text-[10px] text-zinc-800 dark:bg-white/[0.06] dark:text-zinc-300">
+                {visibleChats.length}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onNewChat}
+              disabled={isQuerying}
+              className="text-[11px] font-medium text-zinc-600 transition hover:text-zinc-950 disabled:opacity-50 dark:text-zinc-400 dark:hover:text-zinc-100"
+            >
+              New chat
+            </button>
+          </div>
+          <div className="max-h-40 space-y-1 overflow-y-auto pr-0.5">
+            {visibleChats.map((chat) => {
+              const isActive = chat.id === activeChatId;
+              return (
+                <div
+                  key={chat.id}
+                  className={`group flex items-center justify-between gap-1.5 rounded-[var(--rb-r-md)] border px-2.5 py-1.5 transition ${
+                    isActive
+                      ? "border-zinc-300 bg-white text-zinc-950 dark:border-white/[0.14] dark:bg-white/[0.07] dark:text-white"
+                      : "border-transparent text-zinc-600 hover:border-zinc-200 hover:bg-white/80 hover:text-zinc-950 dark:text-zinc-400 dark:hover:border-white/[0.06] dark:hover:bg-white/[0.03] dark:hover:text-zinc-200"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    disabled={isQuerying}
+                    onClick={() => onSelectChat(chat.id)}
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:opacity-60"
+                  >
+                    <MessageSquare className="h-3 w-3 shrink-0 text-zinc-400 dark:text-zinc-500" />
+                    <span className="truncate text-xs font-medium">{chat.title}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isQuerying}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDeleteChat(chat.id);
+                    }}
+                    title={`Delete chat: ${chat.title}`}
+                    aria-label={`Delete chat: ${chat.title}`}
+                    className="shrink-0 rounded-[var(--rb-r-xs)] p-1 text-zinc-400 opacity-70 transition hover:bg-zinc-200/70 hover:text-rose-600 hover:opacity-100 disabled:opacity-40 dark:text-zinc-500 dark:hover:bg-white/[0.08] dark:hover:text-rose-300"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </aside>
   );
 }

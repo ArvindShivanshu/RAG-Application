@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
-  clearDocuments,
   deleteDocument,
   extractErrorMessage,
   fetchDocuments,
@@ -13,6 +12,7 @@ import { ChatPanel } from "./components/ChatPanel";
 import { DocumentSidebar } from "./components/DocumentSidebar";
 import type {
   ChatMessage,
+  ChatSession,
   DocumentRecord,
   HealthStatus,
   RagQueryResponse,
@@ -21,30 +21,153 @@ import type {
 } from "./types/rag";
 
 const ALLOWED_EXTENSIONS = [".pdf", ".txt", ".md"];
+const CHATS_STORAGE_KEY = "rag_studio_chats_v1";
+const ACTIVE_CHAT_STORAGE_KEY = "rag_studio_active_chat_v1";
 
 function hasSupportedExtension(filename: string): boolean {
   const lower = filename.toLowerCase();
   return ALLOWED_EXTENSIONS.some((ext) => lower.endsWith(ext));
 }
 
+function createEmptyChat(): ChatSession {
+  const now = new Date().toISOString();
+  return {
+    id: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    title: "New chat",
+    messages: [],
+    documentIds: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function deriveChatTitle(messages: UiChatEntry[], fallback = "New chat"): string {
+  const firstUserMsg = messages.find((msg) => msg.role === "user" && msg.content.trim().length > 0);
+  if (!firstUserMsg) return fallback;
+  const cleaned = firstUserMsg.content.replace(/\s+/g, " ").trim();
+  return cleaned.length > 48 ? `${cleaned.slice(0, 48).trimEnd()}…` : cleaned;
+}
+
+function sanitizeMessagesForStorage(messages: UiChatEntry[]): UiChatEntry[] {
+  return messages
+    .filter((msg) => !msg.isStreaming && msg.content.trim().length > 0)
+    .map(({ id, role, content, sources, chunks, isError }) => ({
+      id,
+      role,
+      content,
+      ...(sources ? { sources } : {}),
+      ...(chunks ? { chunks } : {}),
+      ...(isError ? { isError } : {}),
+    }));
+}
+
+function loadStoredChatState(): {
+  hadStoredKey: boolean;
+  chats: ChatSession[];
+  activeChatId: string;
+} {
+  try {
+    const rawChats = window.localStorage.getItem(CHATS_STORAGE_KEY);
+    if (rawChats !== null) {
+      const parsed = JSON.parse(rawChats) as unknown;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const validChats: ChatSession[] = parsed
+          .filter((item): item is ChatSession => Boolean(item && typeof item === "object" && typeof (item as ChatSession).id === "string"))
+          .map((item) => ({
+            id: item.id,
+            title: typeof item.title === "string" && item.title.trim() ? item.title : "New chat",
+            messages: Array.isArray(item.messages) ? item.messages : [],
+            documentIds: Array.isArray(item.documentIds) ? item.documentIds : [],
+            createdAt: typeof item.createdAt === "string" ? item.createdAt : new Date().toISOString(),
+            updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : new Date().toISOString(),
+          }));
+        if (validChats.length > 0) {
+          const storedActive = window.localStorage.getItem(ACTIVE_CHAT_STORAGE_KEY);
+          const activeExists = storedActive && validChats.some((c) => c.id === storedActive);
+          return {
+            hadStoredKey: true,
+            chats: validChats,
+            activeChatId: activeExists ? storedActive : validChats[0].id,
+          };
+        }
+      }
+      const fresh = createEmptyChat();
+      return { hadStoredKey: true, chats: [fresh], activeChatId: fresh.id };
+    }
+  } catch {
+    // Ignore corrupt localStorage payloads and fall back cleanly
+  }
+
+  const initial = createEmptyChat();
+  return { hadStoredKey: false, chats: [initial], activeChatId: initial.id };
+}
+
 export function App() {
-  const [documents, setDocuments] = useState<DocumentRecord[]>([]);
+  const initialStateRef = useRef<ReturnType<typeof loadStoredChatState> | null>(null);
+  if (initialStateRef.current === null) {
+    initialStateRef.current = loadStoredChatState();
+  }
+
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [chats, setChats] = useState<ChatSession[]>(initialStateRef.current.chats);
+  const [activeChatId, setActiveChatId] = useState<string>(initialStateRef.current.activeChatId);
+  const [allDocuments, setAllDocuments] = useState<DocumentRecord[]>([]);
   const [uploadingFiles, setUploadingFiles] = useState<string[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(false);
   const [deletingDocId, setDeletingDocId] = useState<string | null>(null);
   const [clearingDocs, setClearingDocs] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [health, setHealth] = useState<HealthStatus | null>(null);
-  const [messages, setMessages] = useState<UiChatEntry[]>([]);
   const [isQuerying, setIsQuerying] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
+  const adoptedInitialDocsRef = useRef<boolean>(initialStateRef.current.hadStoredKey);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+  }, [theme]);
+
+  useEffect(() => {
+    try {
+      const serializable = chats.map((chat) => ({
+        ...chat,
+        messages: sanitizeMessagesForStorage(chat.messages),
+      }));
+      window.localStorage.setItem(CHATS_STORAGE_KEY, JSON.stringify(serializable));
+      window.localStorage.setItem(ACTIVE_CHAT_STORAGE_KEY, activeChatId);
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }, [chats, activeChatId]);
+
+  const activeChat = useMemo(
+    () => chats.find((chat) => chat.id === activeChatId) ?? chats[0],
+    [chats, activeChatId]
+  );
+
+  const activeDocuments = useMemo(() => {
+    const idSet = new Set(activeChat.documentIds);
+    return allDocuments.filter((doc) => idSet.has(doc.id));
+  }, [allDocuments, activeChat.documentIds]);
 
   const loadDocuments = useCallback(async () => {
     setLoadingDocs(true);
     try {
       const response = await fetchDocuments();
-      setDocuments(response.documents);
+      setAllDocuments(response.documents);
+      if (!adoptedInitialDocsRef.current) {
+        adoptedInitialDocsRef.current = true;
+        if (response.documents.length > 0) {
+          const existingIds = response.documents.map((doc) => doc.id);
+          setChats((prev) =>
+            prev.map((chat, idx) =>
+              idx === 0 && chat.documentIds.length === 0
+                ? { ...chat, documentIds: existingIds }
+                : chat
+            )
+          );
+        }
+      }
     } catch (error) {
       setUploadError(extractErrorMessage(error));
     } finally {
@@ -67,7 +190,7 @@ export function App() {
   }, [loadDocuments, loadHealth]);
 
   useEffect(() => {
-    const hasInFlight = documents.some(
+    const hasInFlight = allDocuments.some(
       (doc) => doc.status === "pending" || doc.status === "processing"
     );
     if (!hasInFlight) return undefined;
@@ -76,7 +199,7 @@ export function App() {
       void loadDocuments();
     }, 3000);
     return () => window.clearInterval(timer);
-  }, [documents, loadDocuments]);
+  }, [allDocuments, loadDocuments]);
 
   useEffect(() => {
     return () => {
@@ -88,6 +211,7 @@ export function App() {
     const selected = Array.from(fileInput);
     if (selected.length === 0) return;
 
+    const targetChatId = activeChat.id;
     const unsupported = selected.filter((file) => !hasSupportedExtension(file.name));
     if (unsupported.length > 0) {
       setUploadError(
@@ -101,7 +225,18 @@ export function App() {
     for (const file of validFiles) {
       setUploadingFiles((prev) => [...prev, file.name]);
       try {
-        await uploadDocument(file);
+        const uploaded = await uploadDocument(file);
+        setChats((prev) =>
+          prev.map((chat) =>
+            chat.id === targetChatId && !chat.documentIds.includes(uploaded.id)
+              ? {
+                  ...chat,
+                  documentIds: [uploaded.id, ...chat.documentIds],
+                  updatedAt: new Date().toISOString(),
+                }
+              : chat
+          )
+        );
       } catch (error) {
         setUploadError(`${file.name}: ${extractErrorMessage(error)}`);
       } finally {
@@ -119,12 +254,44 @@ export function App() {
     abortRef.current?.abort();
   };
 
+  const cleanupOrphanedDocs = async (candidateDocIds: string[], remainingChats: ChatSession[]) => {
+    const stillReferenced = new Set(remainingChats.flatMap((chat) => chat.documentIds));
+    const orphaned = candidateDocIds.filter((id) => !stillReferenced.has(id));
+    for (const docId of orphaned) {
+      try {
+        await deleteDocument(docId);
+      } catch {
+        // Ignore already-deleted records
+      }
+    }
+    if (orphaned.length > 0) {
+      setAllDocuments((prev) => prev.filter((doc) => !orphaned.includes(doc.id)));
+    }
+  };
+
   const handleDeleteDocument = async (documentId: string) => {
+    const targetChatId = activeChat.id;
     setDeletingDocId(documentId);
     setUploadError(null);
     try {
-      await deleteDocument(documentId);
-      setDocuments((prev) => prev.filter((doc) => doc.id !== documentId));
+      const referencedElsewhere = chats.some(
+        (chat) => chat.id !== targetChatId && chat.documentIds.includes(documentId)
+      );
+      if (!referencedElsewhere) {
+        await deleteDocument(documentId);
+        setAllDocuments((prev) => prev.filter((doc) => doc.id !== documentId));
+      }
+      setChats((prev) =>
+        prev.map((chat) =>
+          chat.id === targetChatId
+            ? {
+                ...chat,
+                documentIds: chat.documentIds.filter((id) => id !== documentId),
+                updatedAt: new Date().toISOString(),
+              }
+            : chat
+        )
+      );
     } catch (error) {
       setUploadError(extractErrorMessage(error));
     } finally {
@@ -133,12 +300,19 @@ export function App() {
   };
 
   const handleClearDocuments = async () => {
-    if (documents.length === 0 || clearingDocs) return;
+    const docIdsToRemove = [...activeChat.documentIds];
+    if (docIdsToRemove.length === 0 || clearingDocs) return;
+    const targetChatId = activeChat.id;
     setClearingDocs(true);
     setUploadError(null);
     try {
-      await clearDocuments();
-      setDocuments([]);
+      const updatedChats = chats.map((chat) =>
+        chat.id === targetChatId
+          ? { ...chat, documentIds: [], updatedAt: new Date().toISOString() }
+          : chat
+      );
+      setChats(updatedChats);
+      await cleanupOrphanedDocs(docIdsToRemove, updatedChats);
     } catch (error) {
       setUploadError(extractErrorMessage(error));
     } finally {
@@ -146,7 +320,62 @@ export function App() {
     }
   };
 
+  const handleNewChat = () => {
+    if (isQuerying) return;
+    setUploadError(null);
+    // Reuse current chat cleanly if it is already empty with no documents
+    if (activeChat.messages.length === 0 && activeChat.documentIds.length === 0) {
+      return;
+    }
+    // Keep non-empty chats in localStorage history and prune any stale empty drafts
+    const nextChat = createEmptyChat();
+    setChats((prev) => {
+      const preserved = prev.filter(
+        (chat) => chat.id === activeChat.id || chat.messages.length > 0 || chat.documentIds.length > 0
+      );
+      return [nextChat, ...preserved];
+    });
+    setActiveChatId(nextChat.id);
+  };
+
+  const handleSelectChat = (chatId: string) => {
+    if (isQuerying || chatId === activeChat.id) return;
+    setUploadError(null);
+    setChats((prev) =>
+      prev.filter(
+        (chat) => chat.id === chatId || chat.messages.length > 0 || chat.documentIds.length > 0
+      )
+    );
+    setActiveChatId(chatId);
+  };
+
+  const handleDeleteChat = async (chatId: string) => {
+    if (isQuerying) return;
+    setUploadError(null);
+    const target = chats.find((chat) => chat.id === chatId);
+    if (!target) return;
+
+    const remaining = chats.filter((chat) => chat.id !== chatId);
+    let nextChats = remaining;
+    let nextActiveId = activeChatId;
+
+    if (remaining.length === 0) {
+      const fresh = createEmptyChat();
+      nextChats = [fresh];
+      nextActiveId = fresh.id;
+    } else if (chatId === activeChat.id) {
+      nextActiveId = remaining[0].id;
+    }
+
+    setChats(nextChats);
+    setActiveChatId(nextActiveId);
+    await cleanupOrphanedDocs(target.documentIds, nextChats);
+  };
+
   const handleSendQuestion = async (question: string) => {
+    const targetChatId = activeChat.id;
+    const targetDocumentIds = [...activeChat.documentIds];
+
     const userEntry: UiChatEntry = {
       id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       role: "user",
@@ -161,12 +390,27 @@ export function App() {
       stage: "searching",
     };
 
-    const historyPayload: ChatMessage[] = messages
+    const historyPayload: ChatMessage[] = activeChat.messages
       .filter((msg) => !msg.isError && msg.content.trim().length > 0)
       .slice(-10)
       .map((msg) => ({ role: msg.role, content: msg.content }));
 
-    setMessages((prev) => [...prev, userEntry, placeholderEntry]);
+    const updateChatMessages = (updater: (msgs: UiChatEntry[]) => UiChatEntry[]) => {
+      setChats((prev) =>
+        prev.map((chat) => {
+          if (chat.id !== targetChatId) return chat;
+          const nextMsgs = updater(chat.messages);
+          return {
+            ...chat,
+            title: deriveChatTitle(nextMsgs, chat.title),
+            messages: nextMsgs,
+            updatedAt: new Date().toISOString(),
+          };
+        })
+      );
+    };
+
+    updateChatMessages((msgs) => [...msgs, userEntry, placeholderEntry]);
     setIsQuerying(true);
 
     const controller = new AbortController();
@@ -181,8 +425,8 @@ export function App() {
     let earlyChunks: RetrievedChunk[] = [];
 
     const finishAssistantMessage = () => {
-      setMessages((prev) =>
-        prev.map((msg) =>
+      updateChatMessages((msgs) =>
+        msgs.map((msg) =>
           msg.id === assistantId
             ? {
                 ...msg,
@@ -212,10 +456,8 @@ export function App() {
         pendingText = pendingText.slice(stepSize);
         shownText += nextSlice;
 
-        setMessages((prev) =>
-          prev.map((msg) =>
-            msg.id === assistantId ? { ...msg, content: shownText } : msg
-          )
+        updateChatMessages((msgs) =>
+          msgs.map((msg) => (msg.id === assistantId ? { ...msg, content: shownText } : msg))
         );
       } else if (streamFinished) {
         window.clearInterval(ticker);
@@ -229,8 +471,8 @@ export function App() {
         historyPayload,
         {
           onStatus: (stage) => {
-            setMessages((prev) =>
-              prev.map((msg) => (msg.id === assistantId ? { ...msg, stage } : msg))
+            updateChatMessages((msgs) =>
+              msgs.map((msg) => (msg.id === assistantId ? { ...msg, stage } : msg))
             );
           },
           onContext: (chunks) => {
@@ -249,8 +491,8 @@ export function App() {
           onError: (detail) => {
             streamErrored = true;
             window.clearInterval(ticker);
-            setMessages((prev) =>
-              prev.map((msg) =>
+            updateChatMessages((msgs) =>
+              msgs.map((msg) =>
                 msg.id === assistantId
                   ? {
                       ...msg,
@@ -264,7 +506,8 @@ export function App() {
             setIsQuerying(false);
           },
         },
-        controller.signal
+        controller.signal,
+        targetDocumentIds
       );
 
       if (!streamErrored && !streamFinished) {
@@ -276,8 +519,8 @@ export function App() {
       const aborted = error instanceof DOMException && error.name === "AbortError";
       if (aborted) {
         const partial = (shownText + pendingText).trim() || "Generation stopped.";
-        setMessages((prev) =>
-          prev.map((msg) =>
+        updateChatMessages((msgs) =>
+          msgs.map((msg) =>
             msg.id === assistantId
               ? {
                   ...msg,
@@ -290,8 +533,8 @@ export function App() {
           )
         );
       } else {
-        setMessages((prev) =>
-          prev.map((msg) =>
+        updateChatMessages((msgs) =>
+          msgs.map((msg) =>
             msg.id === assistantId
               ? {
                   ...msg,
@@ -310,12 +553,15 @@ export function App() {
     }
   };
 
-  const indexedDocCount = documents.filter((doc) => doc.status === "indexed").length;
+  const indexedDocCount = activeDocuments.filter((doc) => doc.status === "indexed").length;
 
   return (
-    <div className="flex h-dvh w-full flex-col overflow-hidden bg-[#09090b] text-zinc-100 md:flex-row">
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-white text-zinc-950 md:flex-row dark:bg-[#09090b] dark:text-zinc-100">
       <DocumentSidebar
-        documents={documents}
+        documents={activeDocuments}
+        chats={chats}
+        activeChatId={activeChat.id}
+        isQuerying={isQuerying}
         uploadingFiles={uploadingFiles}
         loadingDocs={loadingDocs}
         deletingDocId={deletingDocId}
@@ -326,20 +572,22 @@ export function App() {
         onUploadFiles={handleUploadFiles}
         onDeleteDocument={handleDeleteDocument}
         onClearDocuments={handleClearDocuments}
+        onNewChat={handleNewChat}
+        onSelectChat={handleSelectChat}
+        onDeleteChat={(chatId) => void handleDeleteChat(chatId)}
         onRefresh={async () => {
           await Promise.all([loadDocuments(), loadHealth()]);
         }}
       />
       <ChatPanel
-        messages={messages}
+        messages={activeChat.messages}
         isQuerying={isQuerying}
         indexedDocCount={indexedDocCount}
+        theme={theme}
+        onToggleTheme={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
         onSendQuestion={handleSendQuestion}
         onStopStreaming={handleStopStreaming}
-        onClearChat={() => {
-          abortRef.current?.abort();
-          setMessages([]);
-        }}
+        onNewChat={handleNewChat}
       />
     </div>
   );

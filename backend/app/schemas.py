@@ -58,6 +58,7 @@ class RagQueryRequest(BaseModel):
 
     question: str = Field(min_length=1, max_length=4000)
     chat_history: list[ChatMessage] = Field(default_factory=list, max_length=20)
+    document_ids: list[uuid.UUID] | None = None
 
     @field_validator("question", mode="before")
     @classmethod

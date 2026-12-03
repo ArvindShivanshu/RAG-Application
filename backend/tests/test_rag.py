@@ -152,6 +152,7 @@ async def test_answer_question_builds_strict_prompt_with_history_and_citations()
     sent = chat_model.recorded_messages[0]
     assert isinstance(sent[0], SystemMessage)
     assert FALLBACK_INSUFFICIENT_CONTEXT in sent[0].content
+    assert "Would you like to know " in sent[0].content
     assert "pgvector.md" in sent[0].content
     assert isinstance(sent[1], HumanMessage) and sent[1].content == "Hi"
     assert isinstance(sent[2], AIMessage) and sent[2].content == "Hello!"
@@ -243,6 +244,7 @@ def test_rag_query_endpoint_and_validation(monkeypatch: pytest.MonkeyPatch) -> N
         *,
         question: str,
         chat_history: Any = (),
+        document_ids: Any = None,
     ) -> RagQueryResponse:
         assert question == "What serves the API?"
         assert len(chat_history) == 1
@@ -360,6 +362,7 @@ def test_rag_stream_endpoint_returns_sse(monkeypatch: pytest.MonkeyPatch) -> Non
         *,
         question: str,
         chat_history: Any = (),
+        document_ids: Any = None,
     ) -> Any:
         yield {"event": "status", "data": {"stage": "searching"}}
         yield {"event": "token", "data": {"delta": "Hello "}}
@@ -380,3 +383,17 @@ def test_rag_stream_endpoint_returns_sse(monkeypatch: pytest.MonkeyPatch) -> Non
             assert "event: done" in resp.text
     finally:
         main.app.dependency_overrides.clear()
+
+
+async def test_retrieve_relevant_chunks_scopes_by_document_ids() -> None:
+    db = _FakeAsyncSession([])
+    query_vec = [0.25] + [0.0] * (settings.openai_embedding_dimensions - 1)
+
+    empty_scoped = await retrieve_relevant_chunks(db, query_vec, document_ids=[])  # type: ignore[arg-type]
+    assert empty_scoped == []
+    assert db.statements == []
+
+    doc_id = uuid.uuid4()
+    await retrieve_relevant_chunks(db, query_vec, document_ids=[doc_id])  # type: ignore[arg-type]
+    assert len(db.statements) == 1
+    assert "documents.id IN" in str(db.statements[0])

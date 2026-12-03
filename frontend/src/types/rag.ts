@@ -72,3 +72,12 @@ export interface UiChatEntry {
   stage?: StreamStage;
   isError?: boolean;
 }
+
+export interface ChatSession {
+  id: string;
+  title: string;
+  messages: UiChatEntry[];
+  documentIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}

@@ -53,11 +53,13 @@ export async function uploadDocument(file: File): Promise<DocumentRecord> {
 
 export async function queryRag(
   question: string,
-  chatHistory: ChatMessage[] = []
+  chatHistory: ChatMessage[] = [],
+  documentIds?: string[]
 ): Promise<RagQueryResponse> {
   const { data } = await apiClient.post<RagQueryResponse>("/rag/query", {
     question,
     chat_history: chatHistory,
+    ...(documentIds !== undefined ? { document_ids: documentIds } : {}),
   });
   return data;
 }
@@ -74,7 +76,8 @@ export async function streamRag(
   question: string,
   chatHistory: ChatMessage[],
   callbacks: StreamRagCallbacks,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  documentIds?: string[]
 ): Promise<void> {
   const response = await fetch(`${API_BASE_URL}/rag/stream`, {
     method: "POST",
@@ -84,6 +87,7 @@ export async function streamRag(
     body: JSON.stringify({
       question,
       chat_history: chatHistory,
+      ...(documentIds !== undefined ? { document_ids: documentIds } : {}),
     }),
     signal,
   });

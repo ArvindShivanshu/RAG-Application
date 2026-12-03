@@ -37,6 +37,7 @@ async def query_rag(
             db,
             question=payload.question,
             chat_history=payload.chat_history,
+            document_ids=payload.document_ids,
         )
     except RagError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
@@ -57,6 +58,7 @@ async def stream_rag(
             db,
             question=payload.question,
             chat_history=payload.chat_history,
+            document_ids=payload.document_ids,
         ):
             yield _format_sse(item["event"], item["data"])
 
