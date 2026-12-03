@@ -26,7 +26,7 @@ function renderInline(text: string): ReactNode[] {
       return (
         <code
           key={idx}
-          className="rounded-md border border-white/10 bg-slate-900/90 px-1.5 py-0.5 font-mono text-[0.85em] text-sky-300"
+          className="rounded-[var(--rb-r-xs)] border border-white/[0.08] bg-zinc-900 px-1.5 py-0.5 font-mono text-[0.85em] text-zinc-200"
         >
           {token.slice(1, -1)}
         </code>
@@ -49,7 +49,7 @@ function renderInline(text: string): ReactNode[] {
       return (
         <span
           key={idx}
-          className="mx-0.5 inline-block align-middle text-slate-100"
+          className="mx-0.5 inline-block align-middle text-zinc-100"
           dangerouslySetInnerHTML={{ __html: renderKatexHtml(expr, false) }}
         />
       );
@@ -60,7 +60,7 @@ function renderInline(text: string): ReactNode[] {
       const [, filename, punct] = citeMatch;
       return (
         <Fragment key={idx}>
-          <span className="ml-1 inline-flex items-center rounded-md border border-indigo-400/25 bg-indigo-500/15 px-1.5 py-0.5 text-[11px] font-medium text-indigo-200 align-baseline">
+          <span className="ml-1 inline-flex items-center rounded-[var(--rb-r-xs)] border border-white/[0.08] bg-zinc-900 px-1.5 py-0.5 text-[11px] font-medium text-zinc-300 align-baseline">
             {filename}
           </span>
           {punct ?? ""}
@@ -208,7 +208,7 @@ export function FormattedAnswer({ content, isStreaming = false }: FormattedAnswe
       return (
         <pre
           key={blockIdx}
-          className="overflow-x-auto rounded-xl border border-white/10 bg-slate-950/90 p-3.5 font-mono text-xs text-slate-200"
+          className="overflow-x-auto rounded-[var(--rb-r-sm)] border border-white/[0.08] bg-[#111113] p-3.5 font-mono text-xs text-zinc-200"
         >
           <code>
             {block.value}
@@ -222,7 +222,7 @@ export function FormattedAnswer({ content, isStreaming = false }: FormattedAnswe
       return (
         <div
           key={blockIdx}
-          className="overflow-x-auto rounded-xl border border-white/10 bg-slate-950/75 px-4 py-3 text-center text-slate-100"
+          className="overflow-x-auto rounded-[var(--rb-r-sm)] border border-white/[0.08] bg-[#111113] px-4 py-3 text-center text-zinc-100"
           dangerouslySetInnerHTML={{ __html: renderKatexHtml(block.value, true) }}
         />
       );
@@ -240,7 +240,7 @@ export function FormattedAnswer({ content, isStreaming = false }: FormattedAnswe
 
     if (block.kind === "ul") {
       return (
-        <ul key={blockIdx} className="list-disc space-y-2 pl-5 text-slate-200">
+        <ul key={blockIdx} className="list-disc space-y-2 pl-5 text-zinc-200">
           {block.items.map((item, itemIdx) => (
             <li key={itemIdx} className="leading-relaxed">
               {renderInline(item)}
@@ -255,7 +255,7 @@ export function FormattedAnswer({ content, isStreaming = false }: FormattedAnswe
 
     if (block.kind === "ol") {
       return (
-        <ol key={blockIdx} className="list-decimal space-y-2 pl-5 text-slate-200">
+        <ol key={blockIdx} className="list-decimal space-y-2 pl-5 text-zinc-200">
           {block.items.map((item, itemIdx) => (
             <li key={itemIdx} className="leading-relaxed">
               {renderInline(item)}
@@ -269,7 +269,7 @@ export function FormattedAnswer({ content, isStreaming = false }: FormattedAnswe
     }
 
     return (
-      <p key={blockIdx} className="whitespace-pre-wrap leading-relaxed text-slate-200">
+      <p key={blockIdx} className="whitespace-pre-wrap leading-relaxed text-zinc-200">
         {renderInline(block.value)}
         {isStreaming && isLast && <span className="rag-stream-cursor" />}
       </p>
@@ -278,7 +278,7 @@ export function FormattedAnswer({ content, isStreaming = false }: FormattedAnswe
 
   if (renderedElements.length === 0 && isStreaming) {
     return (
-      <div className="text-sm leading-relaxed text-slate-200">
+      <div className="text-sm leading-relaxed text-zinc-200">
         <span className="rag-stream-cursor" />
       </div>
     );

@@ -1,6 +1,28 @@
 @import "tailwindcss";
 @import "katex/dist/katex.min.css";
 
+:root {
+  --rb-radius: 10px;
+  --rb-r-xs: max(0px, calc(var(--rb-radius) - 6px));
+  --rb-r-sm: max(0px, calc(var(--rb-radius) - 4px));
+  --rb-r-md: max(0px, calc(var(--rb-radius) - 2px));
+  --rb-r-lg: var(--rb-radius);
+  --rb-r-xl: calc(var(--rb-radius) + min(2px, var(--rb-radius)));
+  --rb-r-2xl: calc(var(--rb-radius) + min(4px, var(--rb-radius)));
+
+  --rb-bg: #09090b;
+  --rb-surface: #111113;
+  --rb-border: rgba(255, 255, 255, 0.08);
+  --rb-accent: #ffffff;
+  --rb-accent-fg: #09090b;
+}
+
+body {
+  background-color: var(--rb-bg);
+  color: #f4f4f5;
+  -webkit-font-smoothing: antialiased;
+}
+
 .katex-display {
   margin: 0.25rem 0;
   overflow-x: auto;
@@ -19,13 +41,12 @@
 
 .rag-stream-cursor {
   display: inline-block;
-  width: 0.45rem;
-  height: 1.05em;
+  width: 0.4rem;
+  height: 1em;
   margin-left: 0.2rem;
   vertical-align: text-bottom;
   border-radius: 2px;
-  background: linear-gradient(180deg, #38bdf8, #818cf8);
-  box-shadow: 0 0 10px rgba(99, 102, 241, 0.7);
+  background-color: #e4e4e7;
   animation: rag-cursor-blink 0.9s infinite;
 }
 
@@ -39,10 +60,10 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.2);
+  background: rgba(161, 161, 170, 0.2);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.35);
+  background: rgba(161, 161, 170, 0.35);
 }

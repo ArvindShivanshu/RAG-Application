@@ -313,7 +313,7 @@ export function App() {
   const indexedDocCount = documents.filter((doc) => doc.status === "indexed").length;
 
   return (
-    <div className="flex h-dvh w-full flex-col overflow-hidden bg-[#090d16] text-slate-100 md:flex-row">
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-[#09090b] text-zinc-100 md:flex-row">
       <DocumentSidebar
         documents={documents}
         uploadingFiles={uploadingFiles}
