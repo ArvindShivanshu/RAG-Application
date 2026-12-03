@@ -101,3 +101,22 @@ def test_format_provider_error_handles_gemini_api_error_and_scrubs_keys() -> Non
     assert aq_code == 401
     assert "AQ.FakeKey123_abc" not in aq_msg
     assert "AQ.***" in aq_msg
+
+
+def test_build_chat_candidates_orders_and_deduplicates(monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = Settings(
+        _env_file=None,
+        LLM_PROVIDER="gemini",
+        GEMINI_API_KEY="AIzaTestGeminiKey123456",
+        GEMINI_CHAT_MODEL="gemini-3.5-flash-lite",
+        GEMINI_FALLBACK_MODELS="gemini-3.5-flash, gemini-3.5-flash-lite, gemini-3.8-flash",
+    )
+    monkeypatch.setattr(ai_provider, "settings", cfg)
+
+    candidates = ai_provider.build_chat_candidates()
+
+    assert [getattr(c, "model", None) for c in candidates] == [
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash",
+        "gemini-3.8-flash",
+    ]

@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from google.genai import errors as genai_errors
 from langchain_core.callbacks import CallbackManagerForLLMRun
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.chat_models import BaseChatModel
@@ -20,6 +21,7 @@ from app.models import DocumentChunk
 from app.rag_service import (
     FALLBACK_INSUFFICIENT_CONTEXT,
     RagConfigurationError,
+    _invoke_with_fallback,
     answer_question,
     retrieve_relevant_chunks,
 )
@@ -286,3 +288,33 @@ def test_rag_query_endpoint_and_validation(monkeypatch: pytest.MonkeyPatch) -> N
             assert unconfigured.status_code == 503
     finally:
         main.app.dependency_overrides.clear()
+
+
+class _TransientFailingChatModel(BaseChatModel):
+    @property
+    def _llm_type(self) -> str:
+        return "failing-chat"
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: CallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        cause = genai_errors.ServerError(
+            503,
+            {"error": {"code": 503, "status": "UNAVAILABLE", "message": "Overloaded"}},
+            None,
+        )
+        raise RuntimeError("wrapped error") from cause
+
+
+async def test_invoke_with_fallback_recovers_from_503() -> None:
+    failing = _TransientFailingChatModel()
+    backup = _FakeChatModel(reply_text="Recovered answer [pgvector.md].", recorded_messages=[])
+
+    result = await _invoke_with_fallback([failing, backup], [HumanMessage(content="Hi")])
+
+    assert result.content == "Recovered answer [pgvector.md]."
+    assert len(backup.recorded_messages) == 1

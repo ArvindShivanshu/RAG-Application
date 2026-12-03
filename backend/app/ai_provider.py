@@ -14,6 +14,14 @@ from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from app.config import settings
 
 _KEY_PATTERN = re.compile(r"(sk-|AIza|AQ\.)[A-Za-z0-9_-]+")
+_TRANSIENT_STATUS_CODES = frozenset({404, 429, 503, 504})
+_FIXED_SAMPLING_GEMINI_MODELS = frozenset(
+    {
+        "gemini-3.5-flash-lite",
+        "gemini-3.6-flash",
+        "gemini-3.8-flash",
+    }
+)
 
 
 class ProviderConfigurationError(Exception):
@@ -39,7 +47,9 @@ def format_provider_error(exc: Exception, *, operation: str) -> tuple[str, int]:
     cause = exc if isinstance(exc, genai_errors.APIError) else getattr(exc, "__cause__", None)
     if isinstance(cause, genai_errors.APIError):
         raw_code = getattr(cause, "code", None)
-        status_code = raw_code if raw_code in {400, 401, 403, 404, 429, 503} else 502
+        status_code = (
+            raw_code if raw_code in {400, 401, 403, 404, 429, 503, 504} else 502
+        )
         raw_status = getattr(cause, "status", None)
         raw_message = getattr(cause, "message", None) or str(cause)
         safe_message = _scrub_keys(str(raw_message)).strip()
@@ -50,6 +60,12 @@ def format_provider_error(exc: Exception, *, operation: str) -> tuple[str, int]:
     if safe_detail:
         return f"{operation} failed ({type(exc).__name__}): {safe_detail}", 502
     return f"{operation} failed ({type(exc).__name__}).", 502
+
+
+def is_retryable_fallback_error(exc: Exception) -> bool:
+    """Return True when a provider error warrants trying a fallback chat model."""
+    _, status_code = format_provider_error(exc, operation="Chat generation")
+    return status_code in _TRANSIENT_STATUS_CODES
 
 
 def build_embeddings() -> Embeddings:
@@ -76,18 +92,26 @@ def build_embeddings() -> Embeddings:
     )
 
 
-def build_chat_model() -> BaseChatModel:
-    """Construct the active chat model client (Google Gemini or OpenAI)."""
+def build_chat_model(model_name: str | None = None) -> BaseChatModel:
+    """Construct a configured chat model client for the active AI provider."""
     if settings.llm_provider == "gemini":
         if not settings.gemini_configured:
             raise ProviderConfigurationError(
                 "GEMINI_API_KEY (or GOOGLE_API_KEY) is not configured. "
                 "Add a Google AI Studio key in `.env` before querying."
             )
+        selected_model = (model_name or settings.gemini_chat_model).strip()
+        temperature = (
+            None
+            if selected_model in _FIXED_SAMPLING_GEMINI_MODELS
+            else settings.gemini_chat_temperature
+        )
         return ChatGoogleGenerativeAI(
-            model=settings.gemini_chat_model,
-            temperature=settings.gemini_chat_temperature,
+            model=selected_model,
+            temperature=temperature,
             api_key=settings.gemini_api_key.get_secret_value(),
+            retries=2,
+            request_timeout=20,
         )
 
     if not settings.openai_configured:
@@ -95,7 +119,20 @@ def build_chat_model() -> BaseChatModel:
             "OPENAI_API_KEY is not configured. Set a valid key in `.env` before querying."
         )
     return ChatOpenAI(
-        model=settings.openai_chat_model,
+        model=(model_name or settings.openai_chat_model).strip(),
         temperature=settings.openai_chat_temperature,
         api_key=settings.openai_api_key.get_secret_value(),
     )
+
+
+def build_chat_candidates() -> list[BaseChatModel]:
+    """Return ordered primary + fallback chat model clients for resilient generation."""
+    if settings.llm_provider != "gemini":
+        return [build_chat_model()]
+
+    ordered_names: list[str] = []
+    for name in [settings.gemini_chat_model, *settings.gemini_fallback_models]:
+        cleaned = name.strip()
+        if cleaned and cleaned not in ordered_names:
+            ordered_names.append(cleaned)
+    return [build_chat_model(name) for name in ordered_names]

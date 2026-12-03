@@ -112,8 +112,16 @@ class Settings(BaseSettings):
         alias="GEMINI_EMBEDDING_MODEL",
     )
     gemini_chat_model: str = Field(
-        default="gemini-3.5-flash",
+        default="gemini-3.5-flash-lite",
         alias="GEMINI_CHAT_MODEL",
+    )
+    gemini_fallback_models: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: [
+            "gemini-3.5-flash",
+            "gemini-3.8-flash",
+            "gemini-3.6-flash",
+        ],
+        alias="GEMINI_FALLBACK_MODELS",
     )
     gemini_chat_temperature: float = Field(
         default=0.0,
@@ -170,18 +178,18 @@ class Settings(BaseSettings):
     def _normalize_provider(cls, value: str) -> str:
         return value.strip().lower()
 
-    @field_validator("cors_origins", mode="before")
+    @field_validator("cors_origins", "gemini_fallback_models", mode="before")
     @classmethod
-    def _parse_cors_origins(cls, value: str | list[str]) -> list[str]:
+    def _parse_list_setting(cls, value: str | list[str]) -> list[str]:
         if isinstance(value, str):
             raw = value.strip()
             if not raw:
                 return []
             if raw.startswith("["):
                 parsed = json.loads(raw)
-                return [str(origin).strip() for origin in parsed if str(origin).strip()]
-            return [origin.strip() for origin in raw.split(",") if origin.strip()]
-        return [str(origin).strip() for origin in value if str(origin).strip()]
+                return [str(item).strip() for item in parsed if str(item).strip()]
+            return [item.strip() for item in raw.split(",") if item.strip()]
+        return [str(item).strip() for item in value if str(item).strip()]
 
     @property
     def openai_embedding_dimensions(self) -> int:

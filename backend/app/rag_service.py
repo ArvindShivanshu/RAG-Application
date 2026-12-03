@@ -15,9 +15,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai_provider import (
     ProviderConfigurationError,
-    build_chat_model,
+    build_chat_candidates,
     build_embeddings,
     format_provider_error,
+    is_retryable_fallback_error,
 )
 from app.config import settings
 from app.models import Document, DocumentChunk, DocumentStatus
@@ -216,6 +217,35 @@ def _build_cited_sources(answer: str, chunks: Sequence[RetrievedChunk]) -> list[
     return list(grouped.values())
 
 
+async def _invoke_with_fallback(
+    candidates: Sequence[BaseChatModel],
+    messages: Sequence[BaseMessage],
+) -> AIMessage:
+    """Invoke the primary chat model and automatically fall back on transient errors."""
+    last_error: Exception | None = None
+    for index, candidate in enumerate(candidates):
+        try:
+            response = await candidate.ainvoke(messages)
+            return response  # type: ignore[return-value]
+        except RagError:
+            raise
+        except Exception as exc:
+            last_error = exc
+            has_more = index < len(candidates) - 1
+            if has_more and is_retryable_fallback_error(exc):
+                logger.warning(
+                    "Chat candidate failed (%s); falling back to next model",
+                    type(exc).__name__,
+                )
+                continue
+            break
+
+    assert last_error is not None
+    logger.warning("Chat generation failed (%s)", type(last_error).__name__)
+    message, status_code = format_provider_error(last_error, operation="Chat generation")
+    raise RagExecutionError(message, status_code=status_code) from last_error
+
+
 async def answer_question(
     db: AsyncSession,
     *,
@@ -241,19 +271,11 @@ async def answer_question(
         )
 
     try:
-        llm = chat_model or build_chat_model()
+        candidates = [chat_model] if chat_model is not None else build_chat_candidates()
     except ProviderConfigurationError as exc:
         raise RagConfigurationError(str(exc)) from exc
     messages = _build_messages(cleaned_question, chunks, chat_history)
-
-    try:
-        response = await llm.ainvoke(messages)
-    except RagError:
-        raise
-    except Exception as exc:
-        logger.warning("Chat generation failed (%s)", type(exc).__name__)
-        message, status_code = format_provider_error(exc, operation="Chat generation")
-        raise RagExecutionError(message, status_code=status_code) from exc
+    response = await _invoke_with_fallback(candidates, messages)
 
     answer = _extract_answer_text(response.content) or f"{FALLBACK_INSUFFICIENT_CONTEXT}."
     sources = _build_cited_sources(answer, chunks)
