@@ -32,6 +32,12 @@ class DocumentListResponse(BaseModel):
     total: int
 
 
+class DocumentDeleteResponse(BaseModel):
+    """Response payload returned after deleting one or all uploaded documents."""
+
+    deleted_count: int
+
+
 class ChatMessage(BaseModel):
     """A single prior conversation turn passed into the RAG query endpoint."""
 

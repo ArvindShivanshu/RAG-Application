@@ -308,5 +308,25 @@ def test_ingestion_endpoints_upload_and_list(monkeypatch: pytest.MonkeyPatch) ->
             assert body["total"] == 1
             assert len(body["documents"]) == 1
             assert body["documents"][0]["id"] == str(doc_id)
+
+            async def fake_delete_document(db: Any, target_id: uuid.UUID) -> bool:
+                return target_id == doc_id
+
+            async def fake_clear_documents(db: Any) -> int:
+                return 1
+
+            monkeypatch.setattr(ingestion_router, "delete_document", fake_delete_document)
+            monkeypatch.setattr(ingestion_router, "clear_documents", fake_clear_documents)
+
+            del_one = client.delete(f"/api/ingest/documents/{doc_id}")
+            assert del_one.status_code == 200
+            assert del_one.json() == {"deleted_count": 1}
+
+            missing = client.delete(f"/api/ingest/documents/{uuid.uuid4()}")
+            assert missing.status_code == 404
+
+            cleared = client.delete("/api/ingest/documents")
+            assert cleared.status_code == 200
+            assert cleared.json() == {"deleted_count": 1}
     finally:
         main.app.dependency_overrides.clear()

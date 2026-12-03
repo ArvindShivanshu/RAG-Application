@@ -2,7 +2,6 @@ import { useState } from "react";
 import { ChevronDown, ChevronRight, FileText } from "lucide-react";
 
 import type { CitedSource, RetrievedChunk } from "../types/rag";
-import SpotlightCard from "./ui/SpotlightCard";
 
 interface SourceCitationsProps {
   sources: CitedSource[];
@@ -60,11 +59,8 @@ export function SourceCitations({ sources, chunks }: SourceCitationsProps) {
             const similarityPct = Math.round(Math.max(0, chunk.similarity_score) * 100);
 
             return (
-              <SpotlightCard
+              <div
                 key={chunk.chunk_id}
-                theme="dark"
-                spotlightColor="rgba(56, 189, 248, 0.16)"
-                intensity={0.7}
                 className="rounded-xl border border-white/10 bg-slate-900/80 p-3 text-xs"
               >
                 <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
@@ -87,7 +83,7 @@ export function SourceCitations({ sources, chunks }: SourceCitationsProps) {
                 <p className="whitespace-pre-wrap leading-relaxed text-slate-400">
                   {chunk.content}
                 </p>
-              </SpotlightCard>
+              </div>
             );
           })}
         </div>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
@@ -12,11 +13,13 @@ from app.database import get_db
 from app.ingestion_service import (
     FileTooLargeError,
     IngestionError,
+    clear_documents,
+    delete_document,
     ingest_file,
     list_documents,
     validate_filename_and_extension,
 )
-from app.schemas import DocumentListResponse, DocumentRead
+from app.schemas import DocumentDeleteResponse, DocumentListResponse, DocumentRead
 
 router = APIRouter(prefix="/api/ingest", tags=["ingestion"])
 
@@ -85,3 +88,35 @@ async def get_documents(
         documents=[DocumentRead.model_validate(doc) for doc in documents],
         total=total,
     )
+
+
+@router.delete(
+    "/documents",
+    response_model=DocumentDeleteResponse,
+    summary="Clear all uploaded documents and their indexed chunks",
+)
+async def clear_all_documents(
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> DocumentDeleteResponse:
+    """Remove every uploaded document and vector chunk from PostgreSQL."""
+    deleted_count = await clear_documents(db)
+    return DocumentDeleteResponse(deleted_count=deleted_count)
+
+
+@router.delete(
+    "/documents/{document_id}",
+    response_model=DocumentDeleteResponse,
+    summary="Delete a single uploaded document and its indexed chunks",
+)
+async def remove_document(
+    document_id: uuid.UUID,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> DocumentDeleteResponse:
+    """Remove one uploaded document and its chunks by ID."""
+    deleted = await delete_document(db, document_id)
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found.",
+        )
+    return DocumentDeleteResponse(deleted_count=1)

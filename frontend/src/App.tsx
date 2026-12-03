@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
+  clearDocuments,
+  deleteDocument,
   extractErrorMessage,
   fetchDocuments,
   fetchHealth,
@@ -29,6 +31,8 @@ export function App() {
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [uploadingFiles, setUploadingFiles] = useState<string[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(false);
+  const [deletingDocId, setDeletingDocId] = useState<string | null>(null);
+  const [clearingDocs, setClearingDocs] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [messages, setMessages] = useState<UiChatEntry[]>([]);
@@ -113,6 +117,33 @@ export function App() {
 
   const handleStopStreaming = () => {
     abortRef.current?.abort();
+  };
+
+  const handleDeleteDocument = async (documentId: string) => {
+    setDeletingDocId(documentId);
+    setUploadError(null);
+    try {
+      await deleteDocument(documentId);
+      setDocuments((prev) => prev.filter((doc) => doc.id !== documentId));
+    } catch (error) {
+      setUploadError(extractErrorMessage(error));
+    } finally {
+      setDeletingDocId(null);
+    }
+  };
+
+  const handleClearDocuments = async () => {
+    if (documents.length === 0 || clearingDocs) return;
+    setClearingDocs(true);
+    setUploadError(null);
+    try {
+      await clearDocuments();
+      setDocuments([]);
+    } catch (error) {
+      setUploadError(extractErrorMessage(error));
+    } finally {
+      setClearingDocs(false);
+    }
   };
 
   const handleSendQuestion = async (question: string) => {
@@ -282,15 +313,19 @@ export function App() {
   const indexedDocCount = documents.filter((doc) => doc.status === "indexed").length;
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[#06080f] text-slate-100 md:flex-row">
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-[#090d16] text-slate-100 md:flex-row">
       <DocumentSidebar
         documents={documents}
         uploadingFiles={uploadingFiles}
         loadingDocs={loadingDocs}
+        deletingDocId={deletingDocId}
+        clearingDocs={clearingDocs}
         health={health}
         uploadError={uploadError}
         onDismissError={() => setUploadError(null)}
         onUploadFiles={handleUploadFiles}
+        onDeleteDocument={handleDeleteDocument}
+        onClearDocuments={handleClearDocuments}
         onRefresh={async () => {
           await Promise.all([loadDocuments(), loadHealth()]);
         }}

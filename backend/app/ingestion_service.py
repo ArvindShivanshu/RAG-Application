@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import logging
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,7 @@ from langchain_core.embeddings import Embeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai_provider import ProviderConfigurationError, build_embeddings, format_provider_error
@@ -327,3 +328,29 @@ async def list_documents(
         .limit(limit)
     )
     return list(docs_result.scalars().all()), total
+
+
+async def delete_document(db: AsyncSession, document_id: uuid.UUID) -> bool:
+    """Delete a single uploaded document and its vector chunks. Returns True if found."""
+    doc = await db.get(Document, document_id)
+    if doc is None:
+        return False
+
+    await db.execute(delete(DocumentChunk).where(DocumentChunk.document_id == document_id))
+    await db.execute(delete(Document).where(Document.id == document_id))
+    await db.commit()
+    logger.info("Deleted document %s (%s)", document_id, doc.filename)
+    return True
+
+
+async def clear_documents(db: AsyncSession) -> int:
+    """Delete all uploaded documents and vector chunks, returning deleted document count."""
+    total_result = await db.execute(select(func.count(Document.id)))
+    total = int(total_result.scalar_one())
+
+    if total > 0:
+        await db.execute(delete(DocumentChunk))
+        await db.execute(delete(Document))
+    await db.commit()
+    logger.info("Cleared all uploaded documents (%d removed)", total)
+    return total

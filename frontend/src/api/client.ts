@@ -27,6 +27,18 @@ export async function fetchDocuments(): Promise<DocumentListResponse> {
   return data;
 }
 
+export async function deleteDocument(documentId: string): Promise<{ deleted_count: number }> {
+  const { data } = await apiClient.delete<{ deleted_count: number }>(
+    `/ingest/documents/${documentId}`
+  );
+  return data;
+}
+
+export async function clearDocuments(): Promise<{ deleted_count: number }> {
+  const { data } = await apiClient.delete<{ deleted_count: number }>("/ingest/documents");
+  return data;
+}
+
 export async function uploadDocument(file: File): Promise<DocumentRecord> {
   const formData = new FormData();
   formData.append("file", file);
