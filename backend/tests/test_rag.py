@@ -405,7 +405,10 @@ async def test_followup_why_enriches_retrieval_query_with_history() -> None:
     db = _FakeAsyncSession(rows)
     embeddings = _FakeEmbeddings(dims=settings.openai_embedding_dimensions)
     chat_model = _FakeChatModel(
-        reply_text="HNSW is faster because it uses hierarchical navigable small world graphs [pgvector.md].",
+        reply_text=(
+            "HNSW is faster because it uses hierarchical navigable "
+            "small world graphs [pgvector.md]."
+        ),
         recorded_messages=[],
     )
 
@@ -428,7 +431,10 @@ async def test_followup_why_enriches_retrieval_query_with_history() -> None:
 
 
 async def test_generate_chat_title_uses_model_and_fallback() -> None:
-    chat_model = _FakeChatModel(reply_text='"India Land Marketplace Validation."', recorded_messages=[])
+    chat_model = _FakeChatModel(
+        reply_text='"India Land Marketplace Validation."',
+        recorded_messages=[],
+    )
     generated = await generate_chat_title(
         question="what is this about?",
         answer="A marketplace connecting land buyers, sellers, and brokers in India.",
@@ -508,3 +514,74 @@ async def test_followup_strips_bracketed_pdf_tags_only_in_followup() -> None:
         "pgvector supports HNSW indexes [pgvector.md].\n\n"
         "Would you like to know about IVFFlat?"
     )
+
+
+@pytest.mark.parametrize("ack", ["ok good", "ok", "thanks!", "hi"])
+async def test_conversational_turns_do_not_trigger_missing_context_fallback(ack: str) -> None:
+    db = _FakeAsyncSession(_sample_rows())
+    embeddings = _FakeEmbeddings(dims=settings.openai_embedding_dimensions)
+    chat_model = _FakeChatModel(reply_text="Should not run", recorded_messages=[])
+    history = [
+        ChatMessage(role="user", content="What is GreenCompute?"),
+        ChatMessage(
+            role="assistant",
+            content=(
+                "GreenCompute measures software carbon impact [GreenCompute (2).pdf].\n\n"
+                "Would you like to know how software creates carbon emissions?"
+            ),
+        ),
+    ]
+
+    result = await answer_question(
+        db,  # type: ignore[arg-type]
+        question=ack,
+        chat_history=history,
+        embeddings_client=embeddings,
+        chat_model=chat_model,
+    )
+    assert FALLBACK_INSUFFICIENT_CONTEXT not in result.answer
+    assert embeddings.queries == []
+    assert chat_model.recorded_messages == []
+
+    events = [
+        ev
+        async for ev in stream_answer_question(
+            db,  # type: ignore[arg-type]
+            question=ack,
+            chat_history=history,
+            embeddings_client=embeddings,
+            chat_model=chat_model,
+        )
+    ]
+    assert [ev["event"] for ev in events] == ["status", "token", "done"]
+    assert FALLBACK_INSUFFICIENT_CONTEXT not in events[-1]["data"]["answer"]
+
+
+async def test_affirmative_reply_expands_offered_followup_question() -> None:
+    db = _FakeAsyncSession(_sample_rows())
+    embeddings = _FakeEmbeddings(dims=settings.openai_embedding_dimensions)
+    chat_model = _FakeChatModel(
+        reply_text="Software triggers consume energy on hardware [pgvector.md].",
+        recorded_messages=[],
+    )
+    history = [
+        ChatMessage(role="user", content="What is this about?"),
+        ChatMessage(
+            role="assistant",
+            content=(
+                "It covers software carbon metrics.\n\n"
+                "Would you like to know how software creates carbon emissions?"
+            ),
+        ),
+    ]
+
+    result = await answer_question(
+        db,  # type: ignore[arg-type]
+        question="yes please",
+        chat_history=history,
+        embeddings_client=embeddings,
+        chat_model=chat_model,
+    )
+    assert len(embeddings.queries) == 1
+    assert "how software creates carbon emissions" in embeddings.queries[0]
+    assert "Software triggers consume energy on hardware" in result.answer

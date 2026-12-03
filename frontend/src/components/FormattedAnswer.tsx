@@ -7,7 +7,7 @@ interface FormattedAnswerProps {
 }
 
 const INLINE_REGEX =
-  /(`[^`]+`|\*\*[^*\n]+\*\*|\$(?![\s),.;:])[^$\n]*?(?<![\s\\])\$|\\\([^)\n]+\\\)|\[[^\]\n]+\.(?:pdf|txt|md)\](?:\s*[.,;:])?)/gi;
+  /(`[^`]+`|\*\*[^*\n]+\*\*|\$(?![\s),.;:])[^$\n]*?(?<![\s\\])\$|\\\([^)\n]+\\\)|\s*\[[^\]\n]+\.(?:pdf|txt|md)\](?:\s*[.,;:])?)/gi;
 
 function renderKatexHtml(expr: string, displayMode: boolean): string {
   return katex.renderToString(expr.trim(), {
@@ -55,15 +55,17 @@ function renderInline(text: string): ReactNode[] {
       );
     }
 
-    const citeMatch = token.match(/^\[([^\]\n]+\.(?:pdf|txt|md))\](?:\s*([.,;:]))?$/i);
+    const citeMatch = token.match(/^(\s*)\[([^\]\n]+\.(?:pdf|txt|md))\](?:\s*([.,;:]))?$/i);
     if (citeMatch) {
-      const [, filename, punct] = citeMatch;
+      const [, leadingWs, filename, punct] = citeMatch;
       return (
         <Fragment key={idx}>
-          <span className="ml-1 inline-flex items-center rounded-[var(--rb-r-xs)] border border-zinc-200 bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-700 align-baseline dark:border-white/[0.08] dark:bg-zinc-900 dark:text-zinc-300">
+          {punct ?? ""}
+          <span
+            className={`${leadingWs || punct ? "ml-1.5" : ""} inline-flex items-center rounded-[var(--rb-r-xs)] border border-zinc-200 bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-700 align-baseline dark:border-white/[0.08] dark:bg-zinc-900 dark:text-zinc-300`}
+          >
             {filename}
           </span>
-          {punct ?? ""}
         </Fragment>
       );
     }
