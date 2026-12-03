@@ -54,6 +54,9 @@ export interface HealthStatus {
   database: "connected" | "unavailable";
   pgvector_enabled: boolean;
   pgvector_version: string | null;
+  llm_provider?: "gemini" | "openai" | string;
+  ai_configured?: boolean;
+  gemini_configured?: boolean;
   openai_configured: boolean;
 }
 

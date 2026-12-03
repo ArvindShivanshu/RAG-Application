@@ -44,3 +44,26 @@ def test_cors_origins_parses_comma_and_json_strings() -> None:
 
     json_settings = Settings(CORS_ORIGINS='["http://localhost:5173"]')
     assert json_settings.cors_origins == ["http://localhost:5173"]
+
+
+def test_gemini_settings_aliases_and_provider_flags() -> None:
+    gemini = Settings(
+        _env_file=None,
+        LLM_PROVIDER="gemini",
+        GEMINI_API_KEY="AIzaTestKey1234567890",
+    )
+    assert gemini.llm_provider == "gemini"
+    assert gemini.gemini_configured is True
+    assert gemini.ai_configured is True
+    assert "AIzaTestKey1234567890" not in repr(gemini)
+
+    google_alias = Settings(_env_file=None, GOOGLE_API_KEY="AIzaAliasKey123456")
+    assert google_alias.gemini_configured is True
+
+    placeholder_gemini = Settings(
+        _env_file=None,
+        LLM_PROVIDER="gemini",
+        GEMINI_API_KEY="your-gemini-api-key-here",
+    )
+    assert placeholder_gemini.gemini_configured is False
+    assert placeholder_gemini.ai_configured is False

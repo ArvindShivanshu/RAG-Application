@@ -1,0 +1,101 @@
+"""Shared AI provider factories (Gemini / OpenAI) and sanitized error translation."""
+
+from __future__ import annotations
+
+import re
+
+import openai
+from google.genai import errors as genai_errors
+from langchain_core.embeddings import Embeddings
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
+from langchain_openai import ChatOpenAI, OpenAIEmbeddings
+
+from app.config import settings
+
+_KEY_PATTERN = re.compile(r"(sk-|AIza)[A-Za-z0-9_-]+")
+
+
+class ProviderConfigurationError(Exception):
+    """Raised when the active AI provider is missing required API credentials."""
+
+
+def _scrub_keys(text: str) -> str:
+    """Redact any OpenAI or Google API key tokens from error strings."""
+    return _KEY_PATTERN.sub(r"\1***", text)
+
+
+def format_provider_error(exc: Exception, *, operation: str) -> tuple[str, int]:
+    """Return a sanitized error message and HTTP status code for Gemini or OpenAI errors."""
+    if isinstance(exc, openai.APIStatusError):
+        status_code = exc.status_code if exc.status_code in {400, 401, 403, 404, 429} else 502
+        body = exc.body if isinstance(exc.body, dict) else {}
+        code = body.get("code") or getattr(exc, "code", None)
+        raw_message = body.get("message") or str(exc)
+        safe_message = _scrub_keys(str(raw_message)).strip()
+        code_suffix = f" ({code})" if code else f" ({type(exc).__name__})"
+        return f"{operation} failed{code_suffix}: {safe_message}", status_code
+
+    cause = exc if isinstance(exc, genai_errors.APIError) else getattr(exc, "__cause__", None)
+    if isinstance(cause, genai_errors.APIError):
+        raw_code = getattr(cause, "code", None)
+        status_code = raw_code if raw_code in {400, 401, 403, 404, 429} else 502
+        raw_status = getattr(cause, "status", None)
+        raw_message = getattr(cause, "message", None) or str(cause)
+        safe_message = _scrub_keys(str(raw_message)).strip()
+        suffix = f" ({raw_status})" if raw_status else f" ({type(cause).__name__})"
+        return f"{operation} failed{suffix}: {safe_message}", status_code
+
+    safe_detail = _scrub_keys(str(exc)).strip()
+    if safe_detail:
+        return f"{operation} failed ({type(exc).__name__}): {safe_detail}", 502
+    return f"{operation} failed ({type(exc).__name__}).", 502
+
+
+def build_embeddings() -> Embeddings:
+    """Construct the active embeddings client (Google Gemini or OpenAI)."""
+    if settings.llm_provider == "gemini":
+        if not settings.gemini_configured:
+            raise ProviderConfigurationError(
+                "GEMINI_API_KEY (or GOOGLE_API_KEY) is not configured. "
+                "Add a Google AI Studio key in `.env` before ingesting or querying."
+            )
+        return GoogleGenerativeAIEmbeddings(
+            model=settings.gemini_embedding_model,
+            api_key=settings.gemini_api_key.get_secret_value(),
+            output_dimensionality=settings.embedding_dimensions,
+        )
+
+    if not settings.openai_configured:
+        raise ProviderConfigurationError(
+            "OPENAI_API_KEY is not configured. Set a valid key in `.env` before using OpenAI."
+        )
+    return OpenAIEmbeddings(
+        model=settings.openai_embedding_model,
+        api_key=settings.openai_api_key.get_secret_value(),
+    )
+
+
+def build_chat_model() -> BaseChatModel:
+    """Construct the active chat model client (Google Gemini or OpenAI)."""
+    if settings.llm_provider == "gemini":
+        if not settings.gemini_configured:
+            raise ProviderConfigurationError(
+                "GEMINI_API_KEY (or GOOGLE_API_KEY) is not configured. "
+                "Add a Google AI Studio key in `.env` before querying."
+            )
+        return ChatGoogleGenerativeAI(
+            model=settings.gemini_chat_model,
+            temperature=settings.gemini_chat_temperature,
+            api_key=settings.gemini_api_key.get_secret_value(),
+        )
+
+    if not settings.openai_configured:
+        raise ProviderConfigurationError(
+            "OPENAI_API_KEY is not configured. Set a valid key in `.env` before querying."
+        )
+    return ChatOpenAI(
+        model=settings.openai_chat_model,
+        temperature=settings.openai_chat_temperature,
+        api_key=settings.openai_api_key.get_secret_value(),
+    )

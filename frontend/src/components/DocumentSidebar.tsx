@@ -118,6 +118,10 @@ export function DocumentSidebar({
     event.target.value = "";
   };
 
+  const aiReady = health ? (health.ai_configured ?? health.openai_configured) : true;
+  const activeProvider = health?.llm_provider === "openai" ? "OpenAI" : "Gemini";
+  const missingKeyVar = health?.llm_provider === "openai" ? "OPENAI_API_KEY" : "GEMINI_API_KEY";
+
   return (
     <aside className="flex w-full shrink-0 flex-col border-b border-slate-200 bg-slate-50/80 md:h-full md:w-80 md:border-r md:border-b-0 lg:w-96">
       <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
@@ -125,7 +129,7 @@ export function DocumentSidebar({
           <h1 className="text-base font-semibold tracking-tight text-slate-900">
             RAG Knowledge Base
           </h1>
-          <p className="text-xs text-slate-500">PostgreSQL + pgvector</p>
+          <p className="text-xs text-slate-500">PostgreSQL + pgvector • {activeProvider}</p>
         </div>
         <button
           type="button"
@@ -162,9 +166,9 @@ export function DocumentSidebar({
         ) : (
           <span className="text-slate-400">Checking backend connection…</span>
         )}
-        {health && !health.openai_configured && (
+        {health && !aiReady && (
           <p className="mt-1.5 rounded-md bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
-            Set <code className="font-mono font-semibold">OPENAI_API_KEY</code> in{" "}
+            Set <code className="font-mono font-semibold">{missingKeyVar}</code> in{" "}
             <code className="font-mono">.env</code> to embed and query documents.
           </p>
         )}

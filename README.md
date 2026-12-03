@@ -19,11 +19,12 @@ A clean, Dockerized full-stack Retrieval-Augmented Generation (RAG) application 
 │   ├── requirements.txt
 │   ├── app/
 │   │   ├── __init__.py
-│   │   ├── config.py            # Pydantic settings (DATABASE_URL, OPENAI_API_KEY, CORS)
+│   │   ├── ai_provider.py       # Gemini / OpenAI embedding & chat client factories
+│   │   ├── config.py            # Pydantic settings (DATABASE_URL, GEMINI_API_KEY, CORS)
 │   │   ├── database.py          # Async SQLAlchemy engine, pgvector init, schema creation
 │   │   ├── models.py            # Document & DocumentChunk (Vector(1536)) ORM models
 │   │   ├── schemas.py           # Pydantic API request/response models
-│   │   ├── ingestion_service.py # .pdf/.txt/.md extraction, chunking & OpenAI embeddings
+│   │   ├── ingestion_service.py # .pdf/.txt/.md extraction, chunking & vector embeddings
 │   │   ├── rag_service.py       # Query embedding, pgvector top-4 search & grounded QA
 │   │   ├── routers/
 │   │   │   ├── __init__.py
@@ -59,7 +60,7 @@ A clean, Dockerized full-stack Retrieval-Augmented Generation (RAG) application 
    cp .env.example .env
    ```
 
-   Update `.env` with your `OPENAI_API_KEY` and (optionally) custom PostgreSQL credentials.
+   Get a free Google AI Studio API key at https://aistudio.google.com/apikey and set `GEMINI_API_KEY` in `.env` (or set `LLM_PROVIDER=openai` with `OPENAI_API_KEY`).
 
 2. **Start the full stack (`db`, `backend`, `frontend`)**:
 

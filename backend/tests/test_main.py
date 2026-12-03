@@ -39,6 +39,9 @@ def test_root_health_check_healthy(monkeypatch: pytest.MonkeyPatch) -> None:
         "database": "connected",
         "pgvector_enabled": True,
         "pgvector_version": "0.8.0",
+        "llm_provider": main.settings.llm_provider,
+        "ai_configured": main.settings.ai_configured,
+        "gemini_configured": main.settings.gemini_configured,
         "openai_configured": main.settings.openai_configured,
     }
     assert calls == ["init", "close"]

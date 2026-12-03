@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
@@ -16,11 +16,13 @@ from sqlalchemy.exc import ArgumentError
 _BACKEND_DIR = Path(__file__).resolve().parents[1]
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-_PLACEHOLDER_OPENAI_KEYS = frozenset(
+_PLACEHOLDER_API_KEYS = frozenset(
     {
         "",
         "your-openai-api-key-here",
         "sk-your-openai-api-key-here",
+        "your-gemini-api-key-here",
+        "your-google-api-key-here",
         "changeme",
         "replace-me",
         "placeholder",
@@ -89,6 +91,37 @@ class Settings(BaseSettings):
         default=SecretStr("postgresql+asyncpg://postgres:postgres@localhost:5432/rag_db"),
         alias="DATABASE_URL",
     )
+
+    llm_provider: Literal["gemini", "openai"] = Field(
+        default="gemini",
+        alias="LLM_PROVIDER",
+    )
+    embedding_dimensions: int = Field(
+        default=1536,
+        ge=1,
+        le=3072,
+        validation_alias=AliasChoices("EMBEDDING_DIMENSIONS", "OPENAI_EMBEDDING_DIMENSIONS"),
+    )
+
+    gemini_api_key: SecretStr = Field(
+        default=SecretStr(""),
+        validation_alias=AliasChoices("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+    )
+    gemini_embedding_model: str = Field(
+        default="gemini-embedding-001",
+        alias="GEMINI_EMBEDDING_MODEL",
+    )
+    gemini_chat_model: str = Field(
+        default="gemini-flash-latest",
+        alias="GEMINI_CHAT_MODEL",
+    )
+    gemini_chat_temperature: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=2.0,
+        alias="GEMINI_CHAT_TEMPERATURE",
+    )
+
     openai_api_key: SecretStr = Field(
         default=SecretStr(""),
         alias="OPENAI_API_KEY",
@@ -96,12 +129,6 @@ class Settings(BaseSettings):
     openai_embedding_model: str = Field(
         default="text-embedding-3-small",
         alias="OPENAI_EMBEDDING_MODEL",
-    )
-    openai_embedding_dimensions: int = Field(
-        default=1536,
-        ge=1,
-        le=3072,
-        alias="OPENAI_EMBEDDING_DIMENSIONS",
     )
     openai_chat_model: str = Field(
         default="gpt-4o-mini",
@@ -113,6 +140,7 @@ class Settings(BaseSettings):
         le=2.0,
         alias="OPENAI_CHAT_TEMPERATURE",
     )
+
     rag_top_k: int = Field(default=4, ge=1, le=20, alias="RAG_TOP_K")
     cors_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -127,6 +155,21 @@ class Settings(BaseSettings):
     db_max_overflow: int = Field(default=10, ge=0, le=100, alias="DB_MAX_OVERFLOW")
     db_echo: bool = Field(default=False, alias="DB_ECHO")
 
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _validate_database_url(cls, value: str | SecretStr) -> SecretStr:
+        return SecretStr(_normalize_database_url(value))
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _normalize_log_level(cls, value: str) -> str:
+        return value.strip().upper() or "INFO"
+
+    @field_validator("llm_provider", mode="before")
+    @classmethod
+    def _normalize_provider(cls, value: str) -> str:
+        return value.strip().lower()
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def _parse_cors_origins(cls, value: str | list[str]) -> list[str]:
@@ -140,15 +183,10 @@ class Settings(BaseSettings):
             return [origin.strip() for origin in raw.split(",") if origin.strip()]
         return [str(origin).strip() for origin in value if str(origin).strip()]
 
-    @field_validator("database_url", mode="before")
-    @classmethod
-    def _validate_database_url(cls, value: str | SecretStr) -> SecretStr:
-        return SecretStr(_normalize_database_url(value))
-
-    @field_validator("log_level", mode="before")
-    @classmethod
-    def _normalize_log_level(cls, value: str) -> str:
-        return value.strip().upper() or "INFO"
+    @property
+    def openai_embedding_dimensions(self) -> int:
+        """Backward-compatible alias for active embedding dimensions."""
+        return self.embedding_dimensions
 
     @property
     def sqlalchemy_database_url(self) -> str:
@@ -164,10 +202,23 @@ class Settings(BaseSettings):
             return "<invalid-database-url>"
 
     @property
+    def gemini_configured(self) -> bool:
+        """Return True when a non-placeholder Gemini/Google API key is configured."""
+        raw_key = self.gemini_api_key.get_secret_value().strip()
+        return raw_key.lower() not in _PLACEHOLDER_API_KEYS
+
+    @property
     def openai_configured(self) -> bool:
         """Return True when a non-placeholder OpenAI API key is configured."""
         raw_key = self.openai_api_key.get_secret_value().strip()
-        return raw_key.lower() not in _PLACEHOLDER_OPENAI_KEYS
+        return raw_key.lower() not in _PLACEHOLDER_API_KEYS
+
+    @property
+    def ai_configured(self) -> bool:
+        """Return True when the active LLM provider has an API key configured."""
+        if self.llm_provider == "gemini":
+            return self.gemini_configured
+        return self.openai_configured
 
 
 @lru_cache

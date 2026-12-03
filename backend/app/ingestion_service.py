@@ -9,16 +9,15 @@ from typing import Any
 
 from langchain_core.documents import Document as LangChainDocument
 from langchain_core.embeddings import Embeddings
-from langchain_openai import OpenAIEmbeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai_provider import ProviderConfigurationError, build_embeddings, format_provider_error
 from app.config import settings
 from app.models import Document, DocumentChunk, DocumentStatus
-from app.openai_errors import format_openai_error
 
 logger = logging.getLogger(__name__)
 
@@ -62,11 +61,11 @@ class FileTooLargeError(IngestionError):
 
 
 class EmbeddingConfigurationError(IngestionError):
-    """Raised when OPENAI_API_KEY is missing or set to a placeholder."""
+    """Raised when the active AI provider API key is missing or a placeholder."""
 
-    def __init__(self) -> None:
+    def __init__(self, message: str | None = None) -> None:
         super().__init__(
-            "OPENAI_API_KEY is not configured. Set a valid key in `.env` before ingesting.",
+            message or "AI provider API key is not configured. Set it in `.env` before ingesting.",
             status_code=503,
         )
 
@@ -199,14 +198,12 @@ def split_documents(
     return non_empty
 
 
-def build_openai_embeddings() -> OpenAIEmbeddings:
-    """Create a configured OpenAIEmbeddings client after verifying credentials."""
-    if not settings.openai_configured:
-        raise EmbeddingConfigurationError()
-    return OpenAIEmbeddings(
-        model=settings.openai_embedding_model,
-        api_key=settings.openai_api_key.get_secret_value(),
-    )
+def build_configured_embeddings() -> Embeddings:
+    """Create the active embeddings client (Gemini or OpenAI) after verifying credentials."""
+    try:
+        return build_embeddings()
+    except ProviderConfigurationError as exc:
+        raise EmbeddingConfigurationError(str(exc)) from exc
 
 
 async def generate_embeddings(
@@ -214,21 +211,21 @@ async def generate_embeddings(
     embeddings_client: Embeddings | None = None,
 ) -> list[list[float]]:
     """Generate vector embeddings for split document chunks."""
-    client = embeddings_client or build_openai_embeddings()
+    client = embeddings_client or build_configured_embeddings()
     texts = [chunk.page_content for chunk in chunks]
     try:
         vectors = await client.aembed_documents(texts)
     except IngestionError:
         raise
     except Exception as exc:
-        logger.warning("OpenAI embedding generation failed (%s)", type(exc).__name__)
-        message, status_code = format_openai_error(exc, operation="OpenAI embedding generation")
+        logger.warning("Embedding generation failed (%s)", type(exc).__name__)
+        message, status_code = format_provider_error(exc, operation="Embedding generation")
         raise EmbeddingGenerationError(message, status_code=status_code) from exc
 
     if len(vectors) != len(chunks):
         raise EmbeddingGenerationError("Embedding count did not match chunk count.")
 
-    expected_dim = settings.openai_embedding_dimensions
+    expected_dim = settings.embedding_dimensions
     if vectors and len(vectors[0]) != expected_dim:
         raise EmbeddingGenerationError(
             f"Expected {expected_dim}-dimensional embeddings, got {len(vectors[0])}."
