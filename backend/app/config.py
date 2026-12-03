@@ -112,7 +112,7 @@ class Settings(BaseSettings):
         alias="GEMINI_EMBEDDING_MODEL",
     )
     gemini_chat_model: str = Field(
-        default="gemini-flash-latest",
+        default="gemini-3.5-flash",
         alias="GEMINI_CHAT_MODEL",
     )
     gemini_chat_temperature: float = Field(

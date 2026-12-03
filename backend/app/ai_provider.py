@@ -13,7 +13,7 @@ from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 
 from app.config import settings
 
-_KEY_PATTERN = re.compile(r"(sk-|AIza)[A-Za-z0-9_-]+")
+_KEY_PATTERN = re.compile(r"(sk-|AIza|AQ\.)[A-Za-z0-9_-]+")
 
 
 class ProviderConfigurationError(Exception):
@@ -39,7 +39,7 @@ def format_provider_error(exc: Exception, *, operation: str) -> tuple[str, int]:
     cause = exc if isinstance(exc, genai_errors.APIError) else getattr(exc, "__cause__", None)
     if isinstance(cause, genai_errors.APIError):
         raw_code = getattr(cause, "code", None)
-        status_code = raw_code if raw_code in {400, 401, 403, 404, 429} else 502
+        status_code = raw_code if raw_code in {400, 401, 403, 404, 429, 503} else 502
         raw_status = getattr(cause, "status", None)
         raw_message = getattr(cause, "message", None) or str(cause)
         safe_message = _scrub_keys(str(raw_message)).strip()

@@ -18,7 +18,7 @@ def test_build_gemini_clients(monkeypatch: pytest.MonkeyPatch) -> None:
         LLM_PROVIDER="gemini",
         GEMINI_API_KEY="AIzaTestGeminiKey123456",
         GEMINI_EMBEDDING_MODEL="gemini-embedding-001",
-        GEMINI_CHAT_MODEL="gemini-flash-latest",
+        GEMINI_CHAT_MODEL="gemini-3.5-flash",
         EMBEDDING_DIMENSIONS=1536,
     )
     monkeypatch.setattr(ai_provider, "settings", cfg)
@@ -30,7 +30,7 @@ def test_build_gemini_clients(monkeypatch: pytest.MonkeyPatch) -> None:
     assert embeddings.model == "gemini-embedding-001"
     assert embeddings.output_dimensionality == 1536
     assert isinstance(chat, ChatGoogleGenerativeAI)
-    assert chat.model == "gemini-flash-latest"
+    assert chat.model == "gemini-3.5-flash"
 
 
 def test_build_openai_clients(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -85,3 +85,19 @@ def test_format_provider_error_handles_gemini_api_error_and_scrubs_keys() -> Non
     assert "RESOURCE_EXHAUSTED" in message
     assert "AIzaFakeKey987654321" not in message
     assert "AIza***" in message
+
+    aq_cause = genai_errors.ClientError(
+        401,
+        {
+            "error": {
+                "code": 401,
+                "status": "UNAUTHENTICATED",
+                "message": "Bad key AQ.FakeKey123_abc",
+            }
+        },
+        None,
+    )
+    aq_msg, aq_code = ai_provider.format_provider_error(aq_cause, operation="Chat")
+    assert aq_code == 401
+    assert "AQ.FakeKey123_abc" not in aq_msg
+    assert "AQ.***" in aq_msg
