@@ -7,7 +7,7 @@ interface FormattedAnswerProps {
 }
 
 const INLINE_REGEX =
-  /(`[^`]+`|\*\*[^*\n]+\*\*|\$[^$\n]+\$|\\\([^)\n]+\\\)|\[[^\]\n]+\.(?:pdf|txt|md)\](?:\s*[.,;:])?)/gi;
+  /(`[^`]+`|\*\*[^*\n]+\*\*|\$(?![\s),.;:])[^$\n]*?(?<![\s\\])\$|\\\([^)\n]+\\\)|\[[^\]\n]+\.(?:pdf|txt|md)\](?:\s*[.,;:])?)/gi;
 
 function renderKatexHtml(expr: string, displayMode: boolean): string {
   return katex.renderToString(expr.trim(), {

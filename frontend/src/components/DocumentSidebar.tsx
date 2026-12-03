@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
-  Database,
   FileCode2,
   FileText,
   Loader2,
@@ -66,7 +65,7 @@ function StatusBadge({ status }: { status: string }) {
     return (
       <span className="inline-flex shrink-0 items-center gap-1 rounded-[var(--rb-r-xs)] border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-emerald-400">
         <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
-        Indexed
+        Ready
       </span>
     );
   }
@@ -74,7 +73,7 @@ function StatusBadge({ status }: { status: string }) {
     return (
       <span className="inline-flex shrink-0 items-center gap-1 rounded-[var(--rb-r-xs)] border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-amber-300">
         <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500 dark:bg-amber-400" />
-        {status === "pending" ? "Pending" : "Indexing"}
+        {status === "pending" ? "Queued" : "Reading"}
       </span>
     );
   }
@@ -138,7 +137,6 @@ export function DocumentSidebar({
   };
 
   const aiReady = health ? (health.ai_configured ?? health.openai_configured) : true;
-  const activeProvider = health?.llm_provider === "openai" ? "OpenAI" : "Gemini";
   const missingKeyVar = health?.llm_provider === "openai" ? "OPENAI_API_KEY" : "GEMINI_API_KEY";
 
   const visibleChats = chats.filter(
@@ -157,7 +155,7 @@ export function DocumentSidebar({
               Knowledge Base
             </h1>
             <p className="truncate text-[11px] text-zinc-500">
-              pgvector • {activeProvider}
+              Document assistant
             </p>
           </div>
         </div>
@@ -189,10 +187,8 @@ export function DocumentSidebar({
         {health ? (
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
-              <Database className="h-3 w-3 text-zinc-400 dark:text-zinc-500" />
-              {health.database === "connected" && health.pgvector_enabled
-                ? `pgvector ${health.pgvector_version ?? "ready"}`
-                : "Database unavailable"}
+              <FileText className="h-3 w-3 text-zinc-400 dark:text-zinc-500" />
+              {health.database === "connected" ? "Ready to answer" : "Service unavailable"}
             </span>
             {health.status === "ok" ? (
               <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
@@ -202,17 +198,16 @@ export function DocumentSidebar({
             ) : (
               <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400">
                 <AlertCircle className="h-3 w-3" />
-                Degraded
+                Limited
               </span>
             )}
           </div>
         ) : (
-          <span className="text-zinc-500">Checking backend…</span>
+          <span className="text-zinc-500">Connecting…</span>
         )}
         {health && !aiReady && (
           <p className="mt-2 rounded-[var(--rb-r-sm)] border border-amber-300/70 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
-            Set <code className="font-mono">{missingKeyVar}</code> in{" "}
-            <code className="font-mono">.env</code> to index and query.
+            Assistant key not configured (<code className="font-mono">{missingKeyVar}</code>).
           </p>
         )}
       </div>
@@ -247,7 +242,7 @@ export function DocumentSidebar({
           />
           <div className="min-w-0 text-left">
             <p className="text-xs font-medium text-zinc-900 dark:text-zinc-200">
-              {uploadingFiles.length > 0 ? "Indexing files…" : "Add documents"}
+              {uploadingFiles.length > 0 ? "Uploading files…" : "Add documents"}
             </p>
             <p className="text-[11px] text-zinc-500">Drop PDF, TXT, or Markdown</p>
           </div>
@@ -314,7 +309,7 @@ export function DocumentSidebar({
               </div>
               <StatusBadge status="processing" />
             </div>
-            <p className="mt-1 text-[11px] text-zinc-500">Extracting &amp; embedding…</p>
+            <p className="mt-1 text-[11px] text-zinc-500">Reading document…</p>
           </div>
         ))}
 
@@ -322,7 +317,7 @@ export function DocumentSidebar({
           <div className="rounded-[var(--rb-r-md)] border border-dashed border-zinc-200 bg-white/60 px-3 py-5 text-center dark:border-white/[0.08] dark:bg-transparent">
             <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">No sources in this chat</p>
             <p className="mt-1 text-[11px] text-zinc-500">
-              Upload files above to index chunks.
+              Upload PDF, TXT, or Markdown files above.
             </p>
           </div>
         ) : (
@@ -364,7 +359,7 @@ export function DocumentSidebar({
 
                 <div className="mt-1.5 flex items-center justify-between text-[11px] text-zinc-500">
                   <span>
-                    {formatBytes(doc.file_size_bytes)} • {doc.chunk_count} chunk
+                    {formatBytes(doc.file_size_bytes)} • {doc.chunk_count} section
                     {doc.chunk_count === 1 ? "" : "s"}
                   </span>
                   <span>{formatTimestamp(doc.uploaded_at)}</span>

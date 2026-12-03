@@ -202,7 +202,7 @@ export function ChatPanel({
         <div className="flex items-center gap-3">
           <h2 className="text-sm font-medium text-zinc-950 dark:text-zinc-100">Document Q&amp;A</h2>
           <span className="text-xs text-zinc-500">
-            {indexedDocCount} indexed document{indexedDocCount === 1 ? "" : "s"}
+            {indexedDocCount} document{indexedDocCount === 1 ? "" : "s"} ready
           </span>
         </div>
 
@@ -329,11 +329,17 @@ export function ChatPanel({
                             )}
 
                             {!entry.isStreaming && (
-                              <div className="mt-2 flex items-center justify-end">
+                              <div
+                                className={`mt-2 flex items-center justify-end transition-opacity duration-150 ${
+                                  copiedId === entry.id
+                                    ? "opacity-100"
+                                    : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+                                }`}
+                              >
                                 <button
                                   type="button"
                                   onClick={() => void handleCopy(entry.id, entry.content)}
-                                  className="inline-flex items-center gap-1 rounded-[var(--rb-r-xs)] px-2 py-1 text-[11px] text-zinc-500 opacity-70 transition hover:bg-zinc-100 hover:text-zinc-950 hover:opacity-100 group-hover:opacity-100 dark:text-zinc-500 dark:hover:bg-white/[0.06] dark:hover:text-zinc-200"
+                                  className="inline-flex items-center gap-1 rounded-[var(--rb-r-xs)] px-2 py-1 text-[11px] text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-zinc-200"
                                 >
                                   {copiedId === entry.id ? (
                                     <>
