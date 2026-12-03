@@ -64,16 +64,6 @@ function hasTransferFiles(dataTransfer: DataTransfer | null): boolean {
   return Boolean(dataTransfer && Array.from(dataTransfer.types ?? []).includes("Files"));
 }
 
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  return (
-    target instanceof HTMLTextAreaElement ||
-    target instanceof HTMLInputElement ||
-    target instanceof HTMLSelectElement ||
-    target.isContentEditable
-  );
-}
-
 function createEmptyChat(): ChatSession {
   const now = new Date().toISOString();
   return {
@@ -396,7 +386,7 @@ export function App() {
       }
       setUploadError("Clipboard is empty. Copy a document or text snippet first.");
     } catch {
-      setUploadError("Press Cmd+V or Ctrl+V to paste a copied file or text directly.");
+      setUploadError("Unable to read clipboard. Copy a PDF/TXT/MD file or allow clipboard access.");
     }
   };
 
@@ -441,22 +431,10 @@ export function App() {
     };
 
     const onPaste = (event: ClipboardEvent) => {
-      const clipboardData = event.clipboardData;
-      const files = extractTransferFiles(clipboardData);
+      const files = extractTransferFiles(event.clipboardData);
       if (files.length > 0) {
         event.preventDefault();
         void uploadFilesRef.current(files);
-        return;
-      }
-
-      if (isEditableTarget(event.target)) {
-        return;
-      }
-
-      const text = clipboardData?.getData("text/plain").trim() ?? "";
-      if (text.length > 0) {
-        event.preventDefault();
-        void uploadFilesRef.current([buildPastedTextFile(text)]);
       }
     };
 

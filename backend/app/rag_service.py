@@ -11,7 +11,7 @@ from typing import Any
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
-from sqlalchemy import select
+from sqlalchemy import literal, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -43,8 +43,9 @@ RAG_SYSTEM_PROMPT = (
     "(NO citations, NO document names, NO follow-up question):\n"
     f'   "{FALLBACK_INSUFFICIENT_CONTEXT}."\n'
     "4. When the answer is present, cite each source filename concisely "
-    "(e.g., [example.pdf]) once at the end of a paragraph or bullet group — NEVER repeat "
-    "the same filename tag on every consecutive bullet point.\n"
+    "(e.g., [example.pdf]) ONLY ONCE at the very end of a paragraph or bullet group — NEVER "
+    "repeat the same filename tag after individual sentences inside the same paragraph or on "
+    "every consecutive bullet point.\n"
     "5. Only when you provided a grounded answer above (NEVER after the fallback message "
     "in rule 3), conclude after a blank line with one brief plain-text follow-up question "
     'starting verbatim with "Would you like to know " about another detail covered in '
@@ -62,6 +63,27 @@ _FOLLOWUP_CUE_RE = re.compile(
     r"above|earlier|previous|same)\b",
     re.IGNORECASE,
 )
+
+_DOC_NOUN_PATTERN = (
+    r"(?:docs?|documents?|files?|pdfs?|txt|markdown|md|text|notes?|"
+    r"reports?|papers?|decks?|guides?|manuals?)"
+)
+_DOC_DEMO_PATTERN = r"(?:this|the|these|those)"
+_DOC_OVERVIEW_RE = re.compile(
+    rf"^(?:"
+    rf"what(?:'s|\s+is|\s+are)\s+{_DOC_DEMO_PATTERN}\s+{_DOC_NOUN_PATTERN}\.?(?:\s+all)?\s+about\b|"
+    rf"what\s+(?:does|do|is|are)\s+{_DOC_DEMO_PATTERN}\s+{_DOC_NOUN_PATTERN}\.?\s+"
+    rf"(?:cover|contain|say|explain|describe|talk\s+about)\b|"
+    rf"(?:summarize|summarise|overview|describe|explain)\s+{_DOC_DEMO_PATTERN}\s+"
+    rf"{_DOC_NOUN_PATTERN}\b|"
+    rf"(?:give|provide)\s+(?:me\s+)?(?:a\s+|an\s+)?(?:brief\s+)?(?:summary|overview)\s+"
+    rf"(?:of\s+)?{_DOC_DEMO_PATTERN}\s+{_DOC_NOUN_PATTERN}\b|"
+    rf"tell\s+me\s+(?:more\s+)?about\s+{_DOC_DEMO_PATTERN}\s+{_DOC_NOUN_PATTERN}\b"
+    rf")",
+    re.IGNORECASE,
+)
+_CITATION_TAG_RE = re.compile(r"\[([^\]\n]+\.(?:pdf|txt|md))\](?!\()", re.IGNORECASE)
+_LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+")
 
 _GREETING_RE = re.compile(
     r"^(?:hi|hello|hey|hii+|heyy+|good\s+(?:morning|afternoon|evening))$",
@@ -163,11 +185,32 @@ def _classify_conversational_turn(
     return "rag", cleaned
 
 
+def _is_document_overview_query(
+    question: str,
+    chat_history: Sequence[ChatMessage] = (),
+) -> bool:
+    """Return True when the question asks for a high-level summary of the pinned documents."""
+    cleaned = question.strip()
+    if _DOC_OVERVIEW_RE.search(cleaned):
+        return True
+    return not chat_history and bool(
+        re.match(
+            r"^(?:what(?:'s|\s+is|\s+are)\s+(?:this|it|these)\s+(?:all\s+)?about\b|"
+            r"(?:summarize|summarise|overview)\b)",
+            cleaned,
+            re.IGNORECASE,
+        )
+    )
+
+
 def _build_retrieval_query(
     question: str,
     chat_history: Sequence[ChatMessage],
 ) -> str:
-    """Enrich short or referential follow-up questions with recent turn context for retrieval."""
+    """Enrich follow-up questions with history while keeping doc-overview queries topic-clean."""
+    if _is_document_overview_query(question, chat_history):
+        return f"{question}\ndocument title introduction overview summary main topic contents"
+
     if not chat_history:
         return question
 
@@ -239,6 +282,75 @@ async def embed_query(
     return vector
 
 
+async def _execute_chunk_query(db: AsyncSession, stmt: Any) -> list[RetrievedChunk]:
+    """Execute a document-chunk query and convert result rows into RetrievedChunk models."""
+    try:
+        result = await db.execute(stmt)
+        rows = result.all()
+    except SQLAlchemyError as exc:
+        logger.warning("pgvector chunk query failed (%s)", type(exc).__name__)
+        raise RagExecutionError(
+            "Failed to query vector embeddings in PostgreSQL.",
+            status_code=500,
+        ) from exc
+
+    chunks: list[RetrievedChunk] = []
+    for chunk, filename, distance in rows:
+        similarity = max(-1.0, min(1.0, 1.0 - float(distance)))
+        chunks.append(
+            RetrievedChunk(
+                chunk_id=chunk.id,
+                document_id=chunk.document_id,
+                filename=filename,
+                chunk_index=chunk.chunk_index,
+                similarity_score=round(similarity, 6),
+                content=chunk.content,
+                source_metadata=dict(chunk.source_metadata or {}),
+            )
+        )
+    return chunks
+
+
+async def _retrieve_leading_chunks(
+    db: AsyncSession,
+    *,
+    document_ids: Sequence[uuid.UUID] | None = None,
+    limit: int = 3,
+) -> list[RetrievedChunk]:
+    """Fetch opening chunks (lowest chunk_index) to ground broad document-overview queries."""
+    if document_ids is not None and len(document_ids) == 0:
+        return []
+
+    stmt = (
+        select(DocumentChunk, Document.filename, literal(0.0).label("distance"))
+        .join(Document, DocumentChunk.document_id == Document.id)
+        .where(Document.status == DocumentStatus.INDEXED.value)
+    )
+    if document_ids is not None:
+        stmt = stmt.where(Document.id.in_(document_ids))
+    stmt = stmt.order_by(DocumentChunk.chunk_index.asc()).limit(limit)
+    return await _execute_chunk_query(db, stmt)
+
+
+def _merge_unique_chunks(
+    primary: Sequence[RetrievedChunk],
+    secondary: Sequence[RetrievedChunk],
+    *,
+    limit: int,
+) -> list[RetrievedChunk]:
+    """Combine chunk lists preserving order and uniqueness up to limit."""
+    merged: list[RetrievedChunk] = []
+    seen_ids: set[uuid.UUID] = set()
+    for chunk in (*primary, *secondary):
+        if chunk.chunk_id in seen_ids:
+            continue
+        seen_ids.add(chunk.chunk_id)
+        merged.append(chunk)
+        if len(merged) >= limit:
+            break
+    return merged
+
+
 async def retrieve_relevant_chunks(
     db: AsyncSession,
     query_vector: list[float],
@@ -261,32 +373,7 @@ async def retrieve_relevant_chunks(
     if document_ids is not None:
         stmt = stmt.where(Document.id.in_(document_ids))
     stmt = stmt.order_by(distance_expr.asc()).limit(limit)
-
-    try:
-        result = await db.execute(stmt)
-        rows = result.all()
-    except SQLAlchemyError as exc:
-        logger.warning("pgvector similarity search failed (%s)", type(exc).__name__)
-        raise RagExecutionError(
-            "Failed to query vector embeddings in PostgreSQL.",
-            status_code=500,
-        ) from exc
-
-    chunks: list[RetrievedChunk] = []
-    for chunk, filename, distance in rows:
-        similarity = max(-1.0, min(1.0, 1.0 - float(distance)))
-        chunks.append(
-            RetrievedChunk(
-                chunk_id=chunk.id,
-                document_id=chunk.document_id,
-                filename=filename,
-                chunk_index=chunk.chunk_index,
-                similarity_score=round(similarity, 6),
-                content=chunk.content,
-                source_metadata=dict(chunk.source_metadata or {}),
-            )
-        )
-    return chunks
+    return await _execute_chunk_query(db, stmt)
 
 
 def _format_context(chunks: Sequence[RetrievedChunk]) -> str:
@@ -344,8 +431,74 @@ def _extract_answer_text(content: Any) -> str:
     return _extract_delta_text(content).strip()
 
 
+def _dedupe_segment_citations(segment: str) -> str:
+    """Keep only the final occurrence of each cited [filename.ext] tag within a text segment."""
+    matches = list(_CITATION_TAG_RE.finditer(segment))
+    if len(matches) <= 1:
+        return segment
+
+    seen: set[str] = set()
+    keep_starts: set[int] = set()
+    for match in reversed(matches):
+        key = match.group(1).strip().lower()
+        if key not in seen:
+            seen.add(key)
+            keep_starts.add(match.start())
+
+    if len(keep_starts) == len(matches):
+        return segment
+
+    parts: list[str] = []
+    cursor = 0
+    for match in matches:
+        parts.append(segment[cursor : match.start()])
+        cursor = match.end()
+        if match.start() in keep_starts:
+            parts.append(match.group(0))
+            continue
+
+        before = "".join(parts)
+        before_trimmed = before.rstrip(" \t")
+        after = segment[cursor:]
+        after_trimmed = after.lstrip(" \t")
+
+        had_space = before != before_trimmed or after != after_trimmed
+        parts = [before_trimmed]
+        if (
+            had_space
+            and before_trimmed
+            and after_trimmed
+            and not before_trimmed.endswith(("\n", "(", "["))
+            and after_trimmed[0] not in "\n.,;:!?)]"
+        ):
+            parts.append(" ")
+        cursor += len(after) - len(after_trimmed)
+
+    parts.append(segment[cursor:])
+    return "".join(parts)
+
+
+def _dedupe_answer_citations(text: str) -> str:
+    """Collapse repeated identical [filename.ext] tags within paragraphs and single-doc lists."""
+    blocks = re.split(r"(\n\s*\n)", text)
+    processed: list[str] = []
+    for index, block in enumerate(blocks):
+        if index % 2 == 1 or block.lstrip().startswith("```"):
+            processed.append(block)
+            continue
+
+        lines = block.splitlines()
+        is_list_block = any(_LIST_ITEM_RE.match(line) for line in lines)
+        distinct_files = {m.group(1).strip().lower() for m in _CITATION_TAG_RE.finditer(block)}
+        if not is_list_block or len(distinct_files) <= 1:
+            processed.append(_dedupe_segment_citations(block))
+        else:
+            processed.append("\n".join(_dedupe_segment_citations(line) for line in lines))
+    return "".join(processed)
+
+
 def _normalize_rag_answer(raw_answer: str) -> str:
-    """Drop post-fallback follow-ups and strip citation tags from trailing follow-ups."""
+    """Drop post-fallback follow-ups, strip follow-up tags, and dedupe repeated citations."""
     text = raw_answer.strip()
     if not text:
         return f"{FALLBACK_INSUFFICIENT_CONTEXT}."
@@ -362,8 +515,8 @@ def _normalize_rag_answer(raw_answer: str) -> str:
             ).strip()
             cleaned = re.sub(r"\s+([?!.,])", r"\1", cleaned)
             lines[last_idx] = cleaned
-            return "\n".join(lines).strip()
-    return text
+            text = "\n".join(lines).strip()
+    return _dedupe_answer_citations(text)
 
 
 def _build_cited_sources(answer: str, chunks: Sequence[RetrievedChunk]) -> list[CitedSource]:
@@ -443,6 +596,7 @@ async def _prepare_rag_context(
     if document_ids is not None and len(document_ids) == 0:
         return [], []
 
+    is_overview = _is_document_overview_query(cleaned_question, chat_history)
     retrieval_query = _build_retrieval_query(cleaned_question, chat_history)
     query_vector = await embed_query(retrieval_query, embeddings_client=embeddings_client)
     chunks = await retrieve_relevant_chunks(
@@ -451,7 +605,18 @@ async def _prepare_rag_context(
         top_k=top_k,
         document_ids=document_ids,
     )
-    messages = _build_messages(cleaned_question, chunks, chat_history) if chunks else []
+    if is_overview and chunks:
+        effective_limit = top_k if top_k is not None else settings.rag_top_k
+        max_leading = min(effective_limit, max(2, len(document_ids) if document_ids else 3))
+        leading = await _retrieve_leading_chunks(
+            db,
+            document_ids=document_ids,
+            limit=max_leading,
+        )
+        chunks = _merge_unique_chunks(leading, chunks, limit=effective_limit)
+
+    effective_history = () if is_overview else chat_history
+    messages = _build_messages(cleaned_question, chunks, effective_history) if chunks else []
     return chunks, messages
 
 

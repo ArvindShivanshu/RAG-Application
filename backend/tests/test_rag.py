@@ -22,6 +22,7 @@ from app.rag_service import (
     FALLBACK_INSUFFICIENT_CONTEXT,
     RagConfigurationError,
     _invoke_with_fallback,
+    _normalize_rag_answer,
     answer_question,
     generate_chat_title,
     retrieve_relevant_chunks,
@@ -585,3 +586,76 @@ async def test_affirmative_reply_expands_offered_followup_question() -> None:
     assert len(embeddings.queries) == 1
     assert "how software creates carbon emissions" in embeddings.queries[0]
     assert "Software triggers consume energy on hardware" in result.answer
+
+
+async def test_document_overview_query_ignores_stale_history_and_fetches_leading_chunks() -> None:
+    db = _FakeAsyncSession(_sample_rows())
+    embeddings = _FakeEmbeddings(dims=settings.openai_embedding_dimensions)
+    chat_model = _FakeChatModel(
+        reply_text="This guide explains pgvector indexing [pgvector.md].",
+        recorded_messages=[],
+    )
+    stale_history = [
+        ChatMessage(role="user", content="How do I fix missing authenticator emails?"),
+        ChatMessage(role="assistant", content="Wait one minute and check Spam folder."),
+    ]
+
+    result = await answer_question(
+        db,  # type: ignore[arg-type]
+        question="what is this doc. about",
+        chat_history=stale_history,
+        embeddings_client=embeddings,
+        chat_model=chat_model,
+    )
+
+    assert len(embeddings.queries) == 1
+    assert "what is this doc. about" in embeddings.queries[0]
+    assert "authenticator" not in embeddings.queries[0]
+    assert "Spam folder" not in embeddings.queries[0]
+    assert len(db.statements) == 2
+    assert "chunk_index ASC" in str(db.statements[1])
+    assert len(chat_model.recorded_messages[0]) == 2
+    assert isinstance(chat_model.recorded_messages[0][0], SystemMessage)
+    assert isinstance(chat_model.recorded_messages[0][1], HumanMessage)
+    assert "This guide explains pgvector indexing" in result.answer
+
+
+def test_normalize_rag_answer_dedupes_repeated_paragraph_and_bullet_citations() -> None:
+    prose = (
+        "Ensure you check your registered address. "
+        "[eCurricula-Learning-Portal-authenticator-guide-manual.pdf] "
+        "Keep in mind that each code is valid for 10 minutes. "
+        "[eCurricula-Learning-Portal-authenticator-guide-manual.pdf] "
+        "If the daily limit is reached, try again later. "
+        "[eCurricula-Learning-Portal-authenticator-guide-manual.pdf]"
+    )
+    assert _normalize_rag_answer(prose) == (
+        "Ensure you check your registered address. "
+        "Keep in mind that each code is valid for 10 minutes. "
+        "If the daily limit is reached, try again later. "
+        "[eCurricula-Learning-Portal-authenticator-guide-manual.pdf]"
+    )
+
+    bullets_single_doc = (
+        "Key aspects include:\n\n"
+        "- Carbon measurement in gCO2e [GreenCompute (2).pdf].\n"
+        "- Physics of computing hardware [GreenCompute (2).pdf].\n"
+        "- Tooling telemetry comparison [GreenCompute (2).pdf].\n\n"
+        "Would you like to know how telemetry is exported [GreenCompute (2).pdf]?"
+    )
+    assert _normalize_rag_answer(bullets_single_doc) == (
+        "Key aspects include:\n\n"
+        "- Carbon measurement in gCO2e.\n"
+        "- Physics of computing hardware.\n"
+        "- Tooling telemetry comparison [GreenCompute (2).pdf].\n\n"
+        "Would you like to know how telemetry is exported?"
+    )
+
+    bullets_multi_doc = (
+        "- Uses HNSW graphs [a.pdf] for speed [a.pdf].\n"
+        "- Deploys via Compose [b.pdf]."
+    )
+    assert _normalize_rag_answer(bullets_multi_doc) == (
+        "- Uses HNSW graphs for speed [a.pdf].\n"
+        "- Deploys via Compose [b.pdf]."
+    )
