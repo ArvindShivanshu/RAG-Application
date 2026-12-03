@@ -1,0 +1,87 @@
+"""FastAPI router for document upload and ingestion status endpoints."""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.database import get_db
+from app.ingestion_service import (
+    FileTooLargeError,
+    IngestionError,
+    ingest_file,
+    list_documents,
+    validate_filename_and_extension,
+)
+from app.schemas import DocumentListResponse, DocumentRead
+
+router = APIRouter(prefix="/api/ingest", tags=["ingestion"])
+
+_READ_CHUNK_BYTES = 64 * 1024
+
+
+async def _read_upload_bounded(upload: UploadFile, max_bytes: int) -> bytes:
+    """Read an uploaded file in chunks while enforcing the maximum upload size."""
+    chunks: list[bytes] = []
+    total_bytes = 0
+
+    while True:
+        chunk = await upload.read(_READ_CHUNK_BYTES)
+        if not chunk:
+            break
+        total_bytes += len(chunk)
+        if total_bytes > max_bytes:
+            raise FileTooLargeError(settings.max_upload_size_mb)
+        chunks.append(chunk)
+
+    return b"".join(chunks)
+
+
+@router.post(
+    "/upload",
+    response_model=DocumentRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Upload and index a document (.pdf, .txt, or .md)",
+)
+async def upload_document(
+    file: Annotated[UploadFile, File(...)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> DocumentRead:
+    """Accept an uploaded file, extract text, chunk, embed, and store in PostgreSQL."""
+    max_bytes = settings.max_upload_size_mb * 1024 * 1024
+    try:
+        validate_filename_and_extension(file.filename)
+        data = await _read_upload_bounded(file, max_bytes)
+        document = await ingest_file(
+            db,
+            filename=file.filename,
+            content_type=file.content_type,
+            data=data,
+        )
+    except IngestionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    finally:
+        await file.close()
+
+    return DocumentRead.model_validate(document)
+
+
+@router.get(
+    "/documents",
+    response_model=DocumentListResponse,
+    summary="List uploaded documents and their indexing status",
+)
+async def get_documents(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> DocumentListResponse:
+    """List ingested documents ordered by upload timestamp (newest first)."""
+    documents, total = await list_documents(db, limit=limit, offset=offset)
+    return DocumentListResponse(
+        documents=[DocumentRead.model_validate(doc) for doc in documents],
+        total=total,
+    )

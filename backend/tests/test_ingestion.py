@@ -1,0 +1,280 @@
+"""Unit and API tests for the document ingestion service and router."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from langchain_core.embeddings import Embeddings
+
+from app import main
+from app.config import settings
+from app.database import get_db
+from app.ingestion_service import (
+    EmbeddingGenerationError,
+    FileTooLargeError,
+    InvalidDocumentError,
+    UnsupportedFileTypeError,
+    extract_documents,
+    ingest_file,
+    split_documents,
+    validate_upload_metadata,
+)
+from app.models import Document, DocumentChunk, DocumentStatus
+from app.routers import ingestion as ingestion_router
+
+
+def _build_minimal_pdf(text: str) -> bytes:
+    """Build a minimal valid single-page PDF containing ASCII text for pypdf tests."""
+    escaped = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    stream_body = f"BT\n/F1 12 Tf\n72 720 Td\n({escaped}) Tj\nET\n".encode("ascii")
+
+    objects = [
+        b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+        b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+        (
+            b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n"
+        ),
+        b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+        (
+            f"5 0 obj\n<< /Length {len(stream_body)} >>\nstream\n".encode("ascii")
+            + stream_body
+            + b"endstream\nendobj\n"
+        ),
+    ]
+
+    pdf = bytearray(b"%PDF-1.4\n")
+    offsets: list[int] = [0]
+    for obj in objects:
+        offsets.append(len(pdf))
+        pdf.extend(obj)
+
+    xref_offset = len(pdf)
+    pdf.extend(f"xref\n0 {len(offsets)}\n0000000000 65535 f \n".encode("ascii"))
+    for off in offsets[1:]:
+        pdf.extend(f"{off:010d} 00000 n \n".encode("ascii"))
+    trailer = f"trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n"
+    pdf.extend(trailer.encode("ascii"))
+    return bytes(pdf)
+
+
+class _FakeEmbeddings(Embeddings):
+    def __init__(self, dims: int = 1536, *, should_fail: bool = False) -> None:
+        self._dims = dims
+        self._should_fail = should_fail
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        if self._should_fail:
+            raise RuntimeError("upstream error")
+        return [[float(idx + 1)] + [0.0] * (self._dims - 1) for idx, _ in enumerate(texts)]
+
+    def embed_query(self, text: str) -> list[float]:
+        return [0.0] * self._dims
+
+
+class _FakeAsyncSession:
+    def __init__(self) -> None:
+        self.added: list[Any] = []
+        self.committed = 0
+        self.rolled_back = 0
+
+    def add(self, obj: Any) -> None:
+        if isinstance(obj, Document) and obj.id is None:
+            obj.id = uuid.uuid4()
+        self.added.append(obj)
+
+    def add_all(self, objs: list[Any]) -> None:
+        for obj in objs:
+            self.add(obj)
+
+    async def flush(self) -> None:
+        for obj in self.added:
+            if isinstance(obj, Document):
+                if obj.id is None:
+                    obj.id = uuid.uuid4()
+                if obj.uploaded_at is None:
+                    obj.uploaded_at = datetime.now(UTC)
+
+    async def commit(self) -> None:
+        self.committed += 1
+
+    async def rollback(self) -> None:
+        self.rolled_back += 1
+
+    async def refresh(self, obj: Any) -> None:
+        if isinstance(obj, Document) and obj.uploaded_at is None:
+            obj.uploaded_at = datetime.now(UTC)
+
+
+def test_validate_upload_metadata_sanitizes_and_checks_rules() -> None:
+    safe_name, ext = validate_upload_metadata("../../docs/notes.MD", 128)
+    assert safe_name == "notes.MD"
+    assert ext == ".md"
+
+    with pytest.raises(UnsupportedFileTypeError):
+        validate_upload_metadata("archive.zip", 100)
+
+    with pytest.raises(InvalidDocumentError):
+        validate_upload_metadata("empty.txt", 0)
+
+    oversized = (settings.max_upload_size_mb * 1024 * 1024) + 1
+    with pytest.raises(FileTooLargeError):
+        validate_upload_metadata("huge.pdf", oversized)
+
+
+def test_extract_documents_supports_pdf_txt_and_md() -> None:
+    txt_docs = extract_documents("readme.txt", ".txt", b"\xef\xbb\xbfHello\x00 RAG")
+    assert len(txt_docs) == 1
+    assert txt_docs[0].page_content == "Hello RAG"
+    assert txt_docs[0].metadata == {"source": "readme.txt", "file_type": ".txt"}
+
+    md_docs = extract_documents("guide.md", ".md", b"# Heading\n\nBody text.")
+    assert len(md_docs) == 1
+    assert md_docs[0].metadata["file_type"] == ".md"
+
+    pdf_bytes = _build_minimal_pdf("Hello RAG PDF")
+    pdf_docs = extract_documents("sample.pdf", ".pdf", pdf_bytes)
+    assert len(pdf_docs) == 1
+    assert "Hello RAG PDF" in pdf_docs[0].page_content
+    assert pdf_docs[0].metadata == {"source": "sample.pdf", "file_type": ".pdf", "page": 1}
+
+    with pytest.raises(InvalidDocumentError):
+        extract_documents("bad.pdf", ".pdf", b"not-a-pdf")
+
+
+def test_split_documents_uses_chunk_size_1000_and_overlap_200() -> None:
+    long_text = " ".join(f"word{i}" for i in range(450))
+    docs = extract_documents("long.txt", ".txt", long_text.encode("utf-8"))
+
+    chunks = split_documents(docs)
+
+    assert len(chunks) >= 3
+    assert all(len(c.page_content) <= 1000 for c in chunks)
+    # Overlap of 200 ensures trailing words of chunk 0 appear in chunk 1.
+    assert chunks[0].page_content[-80:] in chunks[1].page_content
+
+
+async def test_ingest_file_persists_document_and_chunks() -> None:
+    db = _FakeAsyncSession()
+    fake_embeddings = _FakeEmbeddings(dims=settings.openai_embedding_dimensions)
+    long_md = "# RAG Notes\n\n" + ("Retrieval augmented generation uses vectors. " * 60)
+
+    document = await ingest_file(
+        db,  # type: ignore[arg-type]
+        filename="rag.md",
+        content_type="text/markdown",
+        data=long_md.encode("utf-8"),
+        embeddings_client=fake_embeddings,
+    )
+
+    chunks = [item for item in db.added if isinstance(item, DocumentChunk)]
+    assert document.status == DocumentStatus.INDEXED.value
+    assert document.chunk_count == len(chunks)
+    assert len(chunks) >= 2
+    assert chunks[0].chunk_index == 0
+    assert len(chunks[0].embedding) == settings.openai_embedding_dimensions
+    assert chunks[0].source_metadata["source"] == "rag.md"
+    assert chunks[0].source_metadata["document_id"] == str(document.id)
+    assert db.committed == 1
+
+
+async def test_ingest_file_marks_document_failed_on_embedding_error() -> None:
+    db = _FakeAsyncSession()
+    failing_embeddings = _FakeEmbeddings(should_fail=True)
+
+    with pytest.raises(EmbeddingGenerationError):
+        await ingest_file(
+            db,  # type: ignore[arg-type]
+            filename="broken.txt",
+            content_type="text/plain",
+            data=b"Some valid text content.",
+            embeddings_client=failing_embeddings,
+        )
+
+    docs = [item for item in db.added if isinstance(item, Document)]
+    assert len(docs) == 1
+    assert docs[0].status == DocumentStatus.FAILED.value
+    assert docs[0].error_message is not None
+    assert db.committed == 1
+
+
+def test_ingestion_endpoints_upload_and_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    doc_id = uuid.uuid4()
+    now = datetime.now(UTC)
+    stored_doc = Document(
+        id=doc_id,
+        filename="architecture.md",
+        content_type="text/markdown",
+        file_size_bytes=42,
+        uploaded_at=now,
+        status=DocumentStatus.INDEXED.value,
+        chunk_count=1,
+        error_message=None,
+        source_metadata={"filename": "architecture.md", "file_type": ".md"},
+    )
+
+    async def fake_init_db() -> None:
+        return None
+
+    async def fake_close_db() -> None:
+        return None
+
+    async def fake_get_db() -> Any:
+        yield _FakeAsyncSession()
+
+    async def fake_ingest_file(
+        db: Any,
+        *,
+        filename: str | None,
+        content_type: str | None,
+        data: bytes,
+    ) -> Document:
+        assert filename == "architecture.md"
+        assert data == b"# Arch\n\nFastAPI + pgvector"
+        return stored_doc
+
+    async def fake_list_documents(
+        db: Any,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[Document], int]:
+        return [stored_doc], 1
+
+    monkeypatch.setattr(main, "init_db", fake_init_db)
+    monkeypatch.setattr(main, "close_db", fake_close_db)
+    monkeypatch.setattr(ingestion_router, "ingest_file", fake_ingest_file)
+    monkeypatch.setattr(ingestion_router, "list_documents", fake_list_documents)
+    main.app.dependency_overrides[get_db] = fake_get_db
+
+    try:
+        with TestClient(main.app) as client:
+            upload_resp = client.post(
+                "/api/ingest/upload",
+                files={
+                    "file": ("architecture.md", b"# Arch\n\nFastAPI + pgvector", "text/markdown")
+                },
+            )
+            assert upload_resp.status_code == 201
+            assert upload_resp.json()["filename"] == "architecture.md"
+            assert upload_resp.json()["status"] == "indexed"
+            assert upload_resp.json()["chunk_count"] == 1
+
+            bad_resp = client.post(
+                "/api/ingest/upload",
+                files={"file": ("malware.exe", b"binary", "application/octet-stream")},
+            )
+            assert bad_resp.status_code == 400
+
+            list_resp = client.get("/api/ingest/documents")
+            assert list_resp.status_code == 200
+            body = list_resp.json()
+            assert body["total"] == 1
+            assert len(body["documents"]) == 1
+            assert body["documents"][0]["id"] == str(doc_id)
+    finally:
+        main.app.dependency_overrides.clear()

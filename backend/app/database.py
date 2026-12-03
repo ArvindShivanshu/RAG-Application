@@ -57,11 +57,14 @@ async def enable_pgvector(conn: AsyncConnection) -> None:
 
 
 async def init_db(target_engine: AsyncEngine | None = None) -> None:
-    """Initialize database requirements on startup by enabling pgvector."""
+    """Enable pgvector and create ORM tables if they do not exist."""
+    import app.models  # noqa: F401
+
     db_engine = target_engine or engine
     async with db_engine.begin() as conn:
         await enable_pgvector(conn)
-    logger.info("Verified pgvector extension on database %s", settings.masked_database_url)
+        await conn.run_sync(Base.metadata.create_all)
+    logger.info("Initialized pgvector and database schema on %s", settings.masked_database_url)
 
 
 async def check_db_health(target_engine: AsyncEngine | None = None) -> DatabaseHealth:

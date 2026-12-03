@@ -92,6 +92,20 @@ class Settings(BaseSettings):
         default=SecretStr(""),
         alias="OPENAI_API_KEY",
     )
+    openai_embedding_model: str = Field(
+        default="text-embedding-3-small",
+        alias="OPENAI_EMBEDDING_MODEL",
+    )
+    openai_embedding_dimensions: int = Field(
+        default=1536,
+        ge=1,
+        le=3072,
+        alias="OPENAI_EMBEDDING_DIMENSIONS",
+    )
+
+    chunk_size: int = Field(default=1000, ge=100, le=10000, alias="CHUNK_SIZE")
+    chunk_overlap: int = Field(default=200, ge=0, le=2000, alias="CHUNK_OVERLAP")
+    max_upload_size_mb: int = Field(default=25, ge=1, le=200, alias="MAX_UPLOAD_SIZE_MB")
 
     db_pool_size: int = Field(default=5, ge=1, le=50, alias="DB_POOL_SIZE")
     db_max_overflow: int = Field(default=10, ge=0, le=100, alias="DB_MAX_OVERFLOW")

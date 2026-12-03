@@ -21,6 +21,7 @@ class _FakeResult:
 class _FakeConnection:
     def __init__(self, extension_version: str | None = "0.8.0") -> None:
         self.executed_sql: list[str] = []
+        self.sync_calls: list[str] = []
         self._extension_version = extension_version
 
     async def execute(self, statement: Any) -> _FakeResult:
@@ -29,6 +30,9 @@ class _FakeConnection:
         if "pg_extension" in sql:
             return _FakeResult(self._extension_version)
         return _FakeResult(1)
+
+    async def run_sync(self, fn: Any, *args: Any, **kwargs: Any) -> None:
+        self.sync_calls.append(getattr(fn, "__name__", str(fn)))
 
 
 class _FakeEngine:
@@ -64,6 +68,7 @@ async def test_init_db_enables_pgvector() -> None:
     await init_db(fake_engine)  # type: ignore[arg-type]
 
     assert fake_engine.connection.executed_sql == ["CREATE EXTENSION IF NOT EXISTS vector"]
+    assert fake_engine.connection.sync_calls == ["create_all"]
 
 
 async def test_check_db_health_connected_with_pgvector() -> None:

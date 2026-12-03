@@ -1,0 +1,327 @@
+"""Document extraction, chunking, OpenAI embedding, and pgvector persistence service."""
+
+from __future__ import annotations
+
+import io
+import logging
+from pathlib import Path
+from typing import Any
+
+from langchain_core.documents import Document as LangChainDocument
+from langchain_core.embeddings import Embeddings
+from langchain_openai import OpenAIEmbeddings
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from pypdf import PdfReader
+from pypdf.errors import PdfReadError
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.models import Document, DocumentChunk, DocumentStatus
+
+logger = logging.getLogger(__name__)
+
+SUPPORTED_EXTENSIONS = frozenset({".pdf", ".txt", ".md"})
+
+
+class IngestionError(Exception):
+    """Base exception for ingestion failures mapped to HTTP status codes."""
+
+    def __init__(self, message: str, *, status_code: int = 400) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class UnsupportedFileTypeError(IngestionError):
+    """Raised when an uploaded file has an unsupported extension."""
+
+    def __init__(self, extension: str) -> None:
+        allowed = ", ".join(sorted(SUPPORTED_EXTENSIONS))
+        super().__init__(
+            f"Unsupported file type '{extension or '<none>'}'. Allowed types: {allowed}.",
+            status_code=400,
+        )
+
+
+class InvalidDocumentError(IngestionError):
+    """Raised when an uploaded file is empty, malformed, or yields no text."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, status_code=400)
+
+
+class FileTooLargeError(IngestionError):
+    """Raised when an uploaded file exceeds the configured size limit."""
+
+    def __init__(self, max_size_mb: int) -> None:
+        super().__init__(
+            f"Uploaded file exceeds the maximum allowed size of {max_size_mb} MB.",
+            status_code=413,
+        )
+
+
+class EmbeddingConfigurationError(IngestionError):
+    """Raised when OPENAI_API_KEY is missing or set to a placeholder."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "OPENAI_API_KEY is not configured. Set a valid key in `.env` before ingesting.",
+            status_code=503,
+        )
+
+
+class EmbeddingGenerationError(IngestionError):
+    """Raised when OpenAI embedding generation or database persistence fails."""
+
+    def __init__(self, message: str = "Failed to generate embeddings for document.") -> None:
+        super().__init__(message, status_code=502)
+
+
+def validate_filename_and_extension(filename: str | None) -> tuple[str, str]:
+    """Sanitize filename and verify it has a supported document extension."""
+    if not filename or not filename.strip():
+        raise InvalidDocumentError("Uploaded file must include a filename.")
+
+    safe_name = Path(filename).name.strip()
+    if not safe_name:
+        raise InvalidDocumentError("Uploaded file must include a valid filename.")
+
+    extension = Path(safe_name).suffix.lower()
+    if extension not in SUPPORTED_EXTENSIONS:
+        raise UnsupportedFileTypeError(extension)
+
+    return safe_name, extension
+
+
+def validate_upload_metadata(filename: str | None, size_bytes: int) -> tuple[str, str]:
+    """Sanitize filename and validate file extension and size bounds."""
+    safe_name, extension = validate_filename_and_extension(filename)
+
+    if size_bytes <= 0:
+        raise InvalidDocumentError("Uploaded file is empty.")
+
+    max_bytes = settings.max_upload_size_mb * 1024 * 1024
+    if size_bytes > max_bytes:
+        raise FileTooLargeError(settings.max_upload_size_mb)
+
+    return safe_name, extension
+
+
+def _clean_text(text: str) -> str:
+    """Remove PostgreSQL-incompatible NUL bytes and trim outer whitespace."""
+    return text.replace("\x00", "").strip()
+
+
+def extract_documents(filename: str, extension: str, data: bytes) -> list[LangChainDocument]:
+    """Extract LangChain Document objects from .pdf, .txt, or .md file bytes."""
+    if extension == ".pdf":
+        return _extract_pdf_documents(filename, data)
+    return _extract_text_documents(filename, extension, data)
+
+
+def _extract_pdf_documents(filename: str, data: bytes) -> list[LangChainDocument]:
+    """Extract per-page text from PDF bytes using pypdf."""
+    try:
+        reader = PdfReader(io.BytesIO(data))
+    except PdfReadError as exc:
+        raise InvalidDocumentError("Could not parse the uploaded PDF file.") from exc
+
+    if reader.is_encrypted:
+        raise InvalidDocumentError("Encrypted PDF files are not supported.")
+
+    documents: list[LangChainDocument] = []
+    for page_index, page in enumerate(reader.pages, start=1):
+        text = _clean_text(page.extract_text() or "")
+        if text:
+            documents.append(
+                LangChainDocument(
+                    page_content=text,
+                    metadata={
+                        "source": filename,
+                        "file_type": ".pdf",
+                        "page": page_index,
+                    },
+                )
+            )
+
+    if not documents:
+        raise InvalidDocumentError("No extractable text found in the uploaded PDF file.")
+    return documents
+
+
+def _extract_text_documents(
+    filename: str,
+    extension: str,
+    data: bytes,
+) -> list[LangChainDocument]:
+    """Decode UTF-8 text or markdown bytes into a LangChain Document."""
+    try:
+        decoded = data.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise InvalidDocumentError("Text and Markdown files must be valid UTF-8.") from exc
+
+    cleaned = _clean_text(decoded)
+    if not cleaned:
+        raise InvalidDocumentError("Uploaded file contains no extractable text.")
+
+    return [
+        LangChainDocument(
+            page_content=cleaned,
+            metadata={
+                "source": filename,
+                "file_type": extension,
+            },
+        )
+    ]
+
+
+def split_documents(
+    documents: list[LangChainDocument],
+    *,
+    chunk_size: int | None = None,
+    chunk_overlap: int | None = None,
+) -> list[LangChainDocument]:
+    """Split documents into overlapping text chunks with RecursiveCharacterTextSplitter."""
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=chunk_size if chunk_size is not None else settings.chunk_size,
+        chunk_overlap=chunk_overlap if chunk_overlap is not None else settings.chunk_overlap,
+    )
+    chunks = splitter.split_documents(documents)
+    non_empty = [chunk for chunk in chunks if chunk.page_content.strip()]
+    if not non_empty:
+        raise InvalidDocumentError("Document produced no non-empty text chunks.")
+    return non_empty
+
+
+def build_openai_embeddings() -> OpenAIEmbeddings:
+    """Create a configured OpenAIEmbeddings client after verifying credentials."""
+    if not settings.openai_configured:
+        raise EmbeddingConfigurationError()
+    return OpenAIEmbeddings(
+        model=settings.openai_embedding_model,
+        api_key=settings.openai_api_key.get_secret_value(),
+    )
+
+
+async def generate_embeddings(
+    chunks: list[LangChainDocument],
+    embeddings_client: Embeddings | None = None,
+) -> list[list[float]]:
+    """Generate vector embeddings for split document chunks."""
+    client = embeddings_client or build_openai_embeddings()
+    texts = [chunk.page_content for chunk in chunks]
+    try:
+        vectors = await client.aembed_documents(texts)
+    except IngestionError:
+        raise
+    except Exception as exc:
+        logger.warning("OpenAI embedding generation failed (%s)", type(exc).__name__)
+        raise EmbeddingGenerationError(
+            f"OpenAI embedding generation failed ({type(exc).__name__})."
+        ) from exc
+
+    if len(vectors) != len(chunks):
+        raise EmbeddingGenerationError("Embedding count did not match chunk count.")
+
+    expected_dim = settings.openai_embedding_dimensions
+    if vectors and len(vectors[0]) != expected_dim:
+        raise EmbeddingGenerationError(
+            f"Expected {expected_dim}-dimensional embeddings, got {len(vectors[0])}."
+        )
+
+    return vectors
+
+
+async def ingest_file(
+    db: AsyncSession,
+    *,
+    filename: str | None,
+    content_type: str | None,
+    data: bytes,
+    embeddings_client: Embeddings | None = None,
+) -> Document:
+    """Extract, split, embed, and persist an uploaded document and its vector chunks."""
+    safe_name, extension = validate_upload_metadata(filename, len(data))
+
+    doc_metadata: dict[str, Any] = {
+        "filename": safe_name,
+        "file_type": extension,
+    }
+    document = Document(
+        filename=safe_name,
+        content_type=(content_type or "application/octet-stream").strip(),
+        file_size_bytes=len(data),
+        status=DocumentStatus.PROCESSING.value,
+        source_metadata=doc_metadata,
+    )
+    db.add(document)
+    await db.flush()
+
+    try:
+        raw_docs = extract_documents(safe_name, extension, data)
+        chunks = split_documents(raw_docs)
+        vectors = await generate_embeddings(chunks, embeddings_client=embeddings_client)
+
+        if extension == ".pdf":
+            doc_metadata = {**doc_metadata, "page_count": len(raw_docs)}
+
+        chunk_records = [
+            DocumentChunk(
+                document_id=document.id,
+                chunk_index=index,
+                content=chunk.page_content,
+                embedding=vector,
+                source_metadata={
+                    **chunk.metadata,
+                    "chunk_index": index,
+                    "document_id": str(document.id),
+                },
+            )
+            for index, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True))
+        ]
+        db.add_all(chunk_records)
+        document.status = DocumentStatus.INDEXED.value
+        document.chunk_count = len(chunk_records)
+        document.source_metadata = doc_metadata
+        document.error_message = None
+
+        await db.commit()
+        await db.refresh(document)
+        logger.info(
+            "Indexed document %s (%s) into %d chunks",
+            document.id,
+            safe_name,
+            len(chunk_records),
+        )
+        return document
+    except IngestionError as exc:
+        document.status = DocumentStatus.FAILED.value
+        document.error_message = str(exc)
+        await db.commit()
+        raise
+    except Exception as exc:
+        logger.warning("Unexpected error indexing %s (%s)", safe_name, type(exc).__name__)
+        await db.rollback()
+        raise IngestionError(
+            "Unexpected database error while indexing document.",
+            status_code=500,
+        ) from exc
+
+
+async def list_documents(
+    db: AsyncSession,
+    *,
+    limit: int = 50,
+    offset: int = 0,
+) -> tuple[list[Document], int]:
+    """Return uploaded documents ordered newest-first along with total count."""
+    total_result = await db.execute(select(func.count(Document.id)))
+    total = int(total_result.scalar_one())
+
+    docs_result = await db.execute(
+        select(Document)
+        .order_by(Document.uploaded_at.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    return list(docs_result.scalars().all()), total

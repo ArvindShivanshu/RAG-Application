@@ -1,6 +1,6 @@
 # RAG Application Backend
 
-A clean, Dockerized backend foundation for a Retrieval-Augmented Generation (RAG) application built with **FastAPI**, **Uvicorn**, **SQLAlchemy 2.0 (async)**, **Pydantic Settings**, and **PostgreSQL 16 + pgvector**.
+A clean, Dockerized backend for a Retrieval-Augmented Generation (RAG) application built with **FastAPI**, **Uvicorn**, **SQLAlchemy 2.0 (async)**, **LangChain**, **pypdf**, **Pydantic Settings**, and **PostgreSQL 16 + pgvector**.
 
 ## Project Structure
 
@@ -20,11 +20,18 @@ A clean, Dockerized backend foundation for a Retrieval-Augmented Generation (RAG
     ├── app/
     │   ├── __init__.py
     │   ├── config.py            # Pydantic settings (DATABASE_URL, OPENAI_API_KEY)
-    │   ├── database.py          # Async SQLAlchemy engine & pgvector startup init
-    │   └── main.py              # FastAPI app + root health-check endpoint (GET /)
+    │   ├── database.py          # Async SQLAlchemy engine, pgvector init, schema creation
+    │   ├── models.py            # Document & DocumentChunk (Vector(1536)) ORM models
+    │   ├── schemas.py           # Pydantic API response models
+    │   ├── ingestion_service.py # .pdf/.txt/.md extraction, chunking & OpenAI embeddings
+    │   ├── routers/
+    │   │   ├── __init__.py
+    │   │   └── ingestion.py     # POST /api/ingest/upload & GET /api/ingest/documents
+    │   └── main.py              # FastAPI app, router registration & health check (GET /)
     └── tests/
         ├── test_config.py
         ├── test_database.py
+        ├── test_ingestion.py
         └── test_main.py
 ```
 
@@ -45,26 +52,20 @@ A clean, Dockerized backend foundation for a Retrieval-Augmented Generation (RAG
    ```
 
    - `db` runs `pgvector/pgvector:pg16` with persistent storage (`postgres_data` volume), exposes port `5432`, and runs `pg_isready` health checks.
-   - `backend` waits for `db` to become healthy (`condition: service_healthy`), automatically ensures `CREATE EXTENSION IF NOT EXISTS vector;` on startup, and serves FastAPI via Uvicorn on port `8000`.
+   - `backend` waits for `db` to become healthy (`condition: service_healthy`), enables `CREATE EXTENSION IF NOT EXISTS vector`, creates the `documents` and `document_chunks` tables on startup, and serves FastAPI via Uvicorn on port `8000`.
 
-3. **Verify the root health-check endpoint**:
+3. **Verify endpoints**:
 
    ```bash
+   # Root health check
    curl http://localhost:8000/
-   ```
 
-   Example response:
+   # Upload and index a document (.pdf, .txt, or .md)
+   curl -X POST http://localhost:8000/api/ingest/upload \
+     -F "file=@./path/to/document.pdf"
 
-   ```json
-   {
-     "status": "ok",
-     "service": "RAG Backend API",
-     "environment": "development",
-     "database": "connected",
-     "pgvector_enabled": true,
-     "pgvector_version": "0.8.0",
-     "openai_configured": false
-   }
+   # List uploaded documents and indexing status
+   curl http://localhost:8000/api/ingest/documents
    ```
 
    Interactive API docs are available at `http://localhost:8000/docs`.
