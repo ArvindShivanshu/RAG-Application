@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import Field, SecretStr, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
@@ -113,6 +114,10 @@ class Settings(BaseSettings):
         alias="OPENAI_CHAT_TEMPERATURE",
     )
     rag_top_k: int = Field(default=4, ge=1, le=20, alias="RAG_TOP_K")
+    cors_origins: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"],
+        alias="CORS_ORIGINS",
+    )
 
     chunk_size: int = Field(default=1000, ge=100, le=10000, alias="CHUNK_SIZE")
     chunk_overlap: int = Field(default=200, ge=0, le=2000, alias="CHUNK_OVERLAP")
@@ -121,6 +126,19 @@ class Settings(BaseSettings):
     db_pool_size: int = Field(default=5, ge=1, le=50, alias="DB_POOL_SIZE")
     db_max_overflow: int = Field(default=10, ge=0, le=100, alias="DB_MAX_OVERFLOW")
     db_echo: bool = Field(default=False, alias="DB_ECHO")
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def _parse_cors_origins(cls, value: str | list[str]) -> list[str]:
+        if isinstance(value, str):
+            raw = value.strip()
+            if not raw:
+                return []
+            if raw.startswith("["):
+                parsed = json.loads(raw)
+                return [str(origin).strip() for origin in parsed if str(origin).strip()]
+            return [origin.strip() for origin in raw.split(",") if origin.strip()]
+        return [str(origin).strip() for origin in value if str(origin).strip()]
 
     @field_validator("database_url", mode="before")
     @classmethod

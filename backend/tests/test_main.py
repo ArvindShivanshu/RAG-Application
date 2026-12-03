@@ -26,9 +26,12 @@ def test_root_health_check_healthy(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(main, "check_db_health", fake_check_db_health)
 
     with TestClient(main.app) as client:
-        response = client.get("/")
+        response = client.get("/", headers={"Origin": "http://localhost:5173"})
+        api_health = client.get("/api/health")
 
     assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
+    assert api_health.status_code == 200
     assert response.json() == {
         "status": "ok",
         "service": main.settings.app_name,

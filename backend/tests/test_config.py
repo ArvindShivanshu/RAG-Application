@@ -36,3 +36,11 @@ def test_empty_database_url_rejected() -> None:
 def test_openai_placeholder_detected_as_unconfigured(placeholder: str) -> None:
     settings = Settings(OPENAI_API_KEY=placeholder)
     assert settings.openai_configured is False
+
+
+def test_cors_origins_parses_comma_and_json_strings() -> None:
+    csv_settings = Settings(CORS_ORIGINS="http://localhost:5173, https://app.example.com")
+    assert csv_settings.cors_origins == ["http://localhost:5173", "https://app.example.com"]
+
+    json_settings = Settings(CORS_ORIGINS='["http://localhost:5173"]')
+    assert json_settings.cors_origins == ["http://localhost:5173"]

@@ -32,6 +32,12 @@ htmlcov/
 *.sqlite3
 postgres_data/
 
+# Node & Frontend artifacts
+node_modules/
+frontend/dist/
+.vite/
+npm-debug.log*
+
 # OS & editor files
 .DS_Store
 .vscode/

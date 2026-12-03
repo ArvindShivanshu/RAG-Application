@@ -1,41 +1,54 @@
-# RAG Application Backend
+# RAG Application
 
-A clean, Dockerized backend for a Retrieval-Augmented Generation (RAG) application built with **FastAPI**, **Uvicorn**, **SQLAlchemy 2.0 (async)**, **LangChain**, **pypdf**, **Pydantic Settings**, and **PostgreSQL 16 + pgvector**.
+A clean, Dockerized full-stack Retrieval-Augmented Generation (RAG) application built with **React + Vite + Tailwind CSS**, **FastAPI**, **LangChain**, **pypdf**, **SQLAlchemy 2.0 (async)**, and **PostgreSQL 16 + pgvector**.
 
 ## Project Structure
 
 ```text
 .
 ├── .env.example                 # Environment variable template (safe to commit)
-├── .gitignore                   # Ignores .env, secrets, caches, and local artifacts
-├── docker-compose.yml           # Orchestrates PostgreSQL 16 (pgvector) + FastAPI backend
+├── .gitignore                   # Ignores .env, secrets, node_modules, caches, and build artifacts
+├── docker-compose.yml           # Orchestrates PostgreSQL 16 (pgvector), FastAPI, and Vite frontend
 ├── pyproject.toml               # Pytest and Ruff configuration
 ├── docker/
 │   └── init/
 │       └── 01-enable-pgvector.sql
-└── backend/
+├── backend/
+│   ├── .dockerignore
+│   ├── Dockerfile               # Python 3.11 FastAPI + Uvicorn container (port 8000)
+│   ├── requirements.txt
+│   ├── app/
+│   │   ├── __init__.py
+│   │   ├── config.py            # Pydantic settings (DATABASE_URL, OPENAI_API_KEY, CORS)
+│   │   ├── database.py          # Async SQLAlchemy engine, pgvector init, schema creation
+│   │   ├── models.py            # Document & DocumentChunk (Vector(1536)) ORM models
+│   │   ├── schemas.py           # Pydantic API request/response models
+│   │   ├── ingestion_service.py # .pdf/.txt/.md extraction, chunking & OpenAI embeddings
+│   │   ├── rag_service.py       # Query embedding, pgvector top-4 search & grounded QA
+│   │   ├── routers/
+│   │   │   ├── __init__.py
+│   │   │   ├── ingestion.py     # POST /api/ingest/upload & GET /api/ingest/documents
+│   │   │   └── rag.py           # POST /api/rag/query
+│   │   └── main.py              # FastAPI app, CORS, router registration & health check
+│   └── tests/
+│       ├── test_config.py
+│       ├── test_database.py
+│       ├── test_ingestion.py
+│       ├── test_main.py
+│       └── test_rag.py
+└── frontend/
     ├── .dockerignore
-    ├── Dockerfile               # Python 3.11 FastAPI + Uvicorn container
-    ├── requirements.txt
-    ├── app/
-    │   ├── __init__.py
-    │   ├── config.py            # Pydantic settings (DATABASE_URL, OPENAI_API_KEY)
-    │   ├── database.py          # Async SQLAlchemy engine, pgvector init, schema creation
-    │   ├── models.py            # Document & DocumentChunk (Vector(1536)) ORM models
-    │   ├── schemas.py           # Pydantic API response models
-    │   ├── ingestion_service.py # .pdf/.txt/.md extraction, chunking & OpenAI embeddings
-    │   ├── rag_service.py       # Query embedding, pgvector top-4 search & grounded QA
-    │   ├── routers/
-    │   │   ├── __init__.py
-    │   │   ├── ingestion.py     # POST /api/ingest/upload & GET /api/ingest/documents
-    │   │   └── rag.py           # POST /api/rag/query
-    │   └── main.py              # FastAPI app, router registration & health check (GET /)
-    └── tests/
-        ├── test_config.py
-        ├── test_database.py
-        ├── test_ingestion.py
-        ├── test_main.py
-        └── test_rag.py
+    ├── Dockerfile               # Node 22 + Vite dev server container (port 5173)
+    ├── index.html
+    ├── package.json
+    ├── tsconfig.json
+    ├── vite.config.ts           # Proxies /api to FastAPI (localhost:8000 or backend:8000)
+    └── src/
+        ├── api/client.ts        # Axios API client
+        ├── components/          # Upload sidebar, chat panel, formatted answers, citations
+        ├── types/rag.ts
+        ├── App.tsx
+        └── main.tsx
 ```
 
 ## Quick Start (Docker Compose)
@@ -48,16 +61,17 @@ A clean, Dockerized backend for a Retrieval-Augmented Generation (RAG) applicati
 
    Update `.env` with your `OPENAI_API_KEY` and (optionally) custom PostgreSQL credentials.
 
-2. **Start PostgreSQL 16 + pgvector and the FastAPI backend**:
+2. **Start the full stack (`db`, `backend`, `frontend`)**:
 
    ```bash
    docker compose up --build
    ```
 
-   - `db` runs `pgvector/pgvector:pg16` with persistent storage (`postgres_data` volume), exposes port `5432`, and runs `pg_isready` health checks.
-   - `backend` waits for `db` to become healthy (`condition: service_healthy`), enables `CREATE EXTENSION IF NOT EXISTS vector`, creates the `documents` and `document_chunks` tables on startup, and serves FastAPI via Uvicorn on port `8000`.
+   - **Frontend UI**: http://localhost:5173
+   - **Backend API & Swagger Docs**: http://localhost:8000/docs
+   - **PostgreSQL 16 + pgvector**: `localhost:5432`
 
-3. **Verify endpoints**:
+3. **Verify API endpoints directly** (optional):
 
    ```bash
    # Root health check
@@ -76,16 +90,18 @@ A clean, Dockerized backend for a Retrieval-Augmented Generation (RAG) applicati
      -d '{"question": "What does the uploaded guide say about pgvector?"}'
    ```
 
-   Interactive API docs are available at `http://localhost:8000/docs`.
-
-## Running Tests & Linting Locally
+## Local Checks
 
 ```bash
+# Backend tests & lint
 pytest
 ruff check .
+
+# Frontend TypeScript & production build check
+cd frontend && npm run build
 ```
 
 ## Security Notes
 
-- **Never commit `.env` or real API keys.** `.gitignore` and `backend/.dockerignore` explicitly exclude `.env`, `.env.*` (except `.env.example`), key/certificate files, and local caches.
+- **Never commit `.env` or real API keys.** `.gitignore`, `backend/.dockerignore`, and `frontend/.dockerignore` explicitly exclude `.env`, `.env.*` (except `.env.example`), key/certificate files, `node_modules`, and local caches.
 - `config.py` stores `DATABASE_URL` and `OPENAI_API_KEY` as `SecretStr` and masks database passwords in logs via `masked_database_url`.

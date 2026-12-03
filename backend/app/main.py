@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config import settings
@@ -41,11 +42,20 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["*"],
+)
+
 app.include_router(ingestion_router)
 app.include_router(rag_router)
 
 
 @app.get("/", tags=["health"])
+@app.get("/api/health", tags=["health"])
 async def root_health_check() -> JSONResponse:
     """Return service health, PostgreSQL connectivity, and pgvector extension status."""
     db_health = await check_db_health()
