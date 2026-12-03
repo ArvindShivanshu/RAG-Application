@@ -445,3 +445,66 @@ async def test_generate_chat_title_uses_model_and_fallback() -> None:
         chat_model=failing_model,
     )
     assert fallback == "Idea Validation"
+
+
+async def test_fallback_drops_followup_and_pdf_citations() -> None:
+    rows = _sample_rows()
+    db = _FakeAsyncSession(rows)
+    embeddings = _FakeEmbeddings(dims=settings.openai_embedding_dimensions)
+    chat_model = _FakeChatModel(
+        reply_text=(
+            f"{FALLBACK_INSUFFICIENT_CONTEXT}.\n\n"
+            "Would you like to know about cost metrics [GreenCompute (2).pdf]?"
+        ),
+        recorded_messages=[],
+    )
+
+    result = await answer_question(
+        db,  # type: ignore[arg-type]
+        question="what is 2 - 2?",
+        embeddings_client=embeddings,
+        chat_model=chat_model,
+    )
+    assert result.answer == f"{FALLBACK_INSUFFICIENT_CONTEXT}."
+    assert result.sources == []
+    assert "Would you like" not in result.answer
+    assert ".pdf" not in result.answer
+
+    events = [
+        ev
+        async for ev in stream_answer_question(
+            db,  # type: ignore[arg-type]
+            question="what is 2 - 2?",
+            embeddings_client=embeddings,
+            chat_model=chat_model,
+        )
+    ]
+    token_text = "".join(ev["data"]["delta"] for ev in events if ev["event"] == "token")
+    assert "Would you like" not in token_text
+    assert ".pdf" not in token_text
+    assert events[-1]["data"]["answer"] == f"{FALLBACK_INSUFFICIENT_CONTEXT}."
+    assert events[-1]["data"]["sources"] == []
+
+
+async def test_followup_strips_bracketed_pdf_tags_only_in_followup() -> None:
+    rows = _sample_rows()
+    db = _FakeAsyncSession(rows)
+    embeddings = _FakeEmbeddings(dims=settings.openai_embedding_dimensions)
+    chat_model = _FakeChatModel(
+        reply_text=(
+            "pgvector supports HNSW indexes [pgvector.md].\n\n"
+            "Would you like to know about IVFFlat [pgvector.md]?"
+        ),
+        recorded_messages=[],
+    )
+
+    result = await answer_question(
+        db,  # type: ignore[arg-type]
+        question="Which indexes does pgvector support?",
+        embeddings_client=embeddings,
+        chat_model=chat_model,
+    )
+    assert result.answer == (
+        "pgvector supports HNSW indexes [pgvector.md].\n\n"
+        "Would you like to know about IVFFlat?"
+    )

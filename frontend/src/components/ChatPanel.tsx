@@ -49,6 +49,12 @@ function extractFollowUpQuestion(content: string): {
 } {
   const trimmed = content.trim();
   if (!trimmed) return { body: content, followUp: null };
+  if (trimmed.toLowerCase().includes("i don't have enough information in the uploaded documents")) {
+    return {
+      body: "I don't have enough information in the uploaded documents.",
+      followUp: null,
+    };
+  }
   const lines = trimmed.split("\n");
   let lastNonEmptyIdx = -1;
   for (let i = lines.length - 1; i >= 0; i -= 1) {
@@ -64,6 +70,8 @@ function extractFollowUpQuestion(content: string): {
   const cleanedLast = rawLastLine
     .replace(/^[-*]\s+/, "")
     .replace(/^\*{1,2}|\*{1,2}$/g, "")
+    .replace(/\s*\[[^\]\n]+\.(?:pdf|txt|md)\]/gi, "")
+    .replace(/\s+([?!.,])/g, "$1")
     .trim();
   if (!/^would you like to know\b/i.test(cleanedLast)) {
     return { body: trimmed, followUp: null };
