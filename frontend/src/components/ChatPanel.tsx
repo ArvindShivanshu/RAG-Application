@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Bot, Check, Copy, Loader2, Send, Sparkles, Square, Trash2, User } from "lucide-react";
+import { ArrowUp, Bot, Check, Copy, Loader2, Sparkles, Square, Trash2, User } from "lucide-react";
+import { motion } from "motion/react";
 
 import type { UiChatEntry } from "../types/rag";
 import { FormattedAnswer } from "./FormattedAnswer";
@@ -257,34 +258,60 @@ export function ChatPanel({
             hover="brighten"
             className="block w-full"
           >
-            <form onSubmit={handleSubmit} className="flex w-full items-end gap-2 p-2">
+            <form onSubmit={handleSubmit} className="flex w-full items-end gap-2 p-2 pl-3">
               <textarea
                 rows={1}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder="Ask a question about your uploaded documents… (Enter to send)"
-                className="max-h-40 min-h-[42px] flex-1 resize-none bg-transparent px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                className="max-h-40 min-h-[42px] flex-1 resize-none bg-transparent px-2 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
               />
 
               {isQuerying ? (
-                <button
+                <motion.button
                   type="button"
                   onClick={onStopStreaming}
-                  className="inline-flex h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-rose-400/30 bg-rose-500/15 px-3.5 text-xs font-medium text-rose-200 transition hover:bg-rose-500/25"
+                  whileHover={{ scale: 1.03 }}
+                  whileTap={{ scale: 0.96 }}
+                  transition={{ type: "spring", stiffness: 420, damping: 24 }}
+                  className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 rounded-full border border-rose-400/35 bg-rose-500/15 px-4 text-xs font-semibold tracking-wide text-rose-200 shadow-[0_0_20px_-6px_rgba(244,63,94,0.45)] transition-colors hover:border-rose-400/55 hover:bg-rose-500/25"
                 >
-                  <Square className="h-3.5 w-3.5 fill-current" />
+                  <Square className="h-3 w-3 animate-pulse fill-current" />
                   <span>Stop</span>
-                </button>
+                </motion.button>
               ) : (
-                <button
+                <motion.button
                   type="submit"
                   disabled={!input.trim()}
-                  className="inline-flex h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 to-sky-500 px-4 text-sm font-medium text-white shadow-[0_0_20px_rgba(99,102,241,0.35)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+                  whileHover={input.trim() ? { scale: 1.03 } : undefined}
+                  whileTap={input.trim() ? { scale: 0.96 } : undefined}
+                  transition={{ type: "spring", stiffness: 420, damping: 24 }}
+                  className={`group relative inline-flex h-10 shrink-0 items-center gap-1.5 overflow-hidden rounded-full px-4 text-sm font-semibold transition-all duration-200 ${
+                    input.trim()
+                      ? "cursor-pointer bg-gradient-to-r from-sky-400 via-indigo-400 to-violet-400 text-slate-950 shadow-[inset_0_1px_1px_rgba(255,255,255,0.65),0_6px_24px_-4px_rgba(56,189,248,0.6)] hover:brightness-105"
+                      : "cursor-not-allowed border border-white/10 bg-white/[0.05] text-slate-500"
+                  }`}
                 >
-                  <Send className="h-4 w-4" />
-                  <span>Ask</span>
-                </button>
+                  {input.trim() && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/45 to-transparent transition-transform duration-500 group-hover:translate-x-[320%]"
+                    />
+                  )}
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    <span>Ask</span>
+                    <span
+                      className={`flex h-5 w-5 items-center justify-center rounded-full transition-transform duration-200 ${
+                        input.trim()
+                          ? "bg-slate-950/15 text-slate-950 group-hover:-translate-y-0.5"
+                          : "bg-white/5 text-slate-500"
+                      }`}
+                    >
+                      <ArrowUp className="h-3.5 w-3.5 stroke-[2.4]" />
+                    </span>
+                  </span>
+                </motion.button>
               )}
             </form>
           </StarBorder>
