@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import logging
+import re
 import uuid
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +26,14 @@ from app.models import Document, DocumentChunk, DocumentStatus
 logger = logging.getLogger(__name__)
 
 SUPPORTED_EXTENSIONS = frozenset({".pdf", ".txt", ".md"})
+_EMBED_BATCH_MAX_CHUNKS = 24
+_EMBED_BATCH_MAX_TOKENS = 10_000
+_EMBED_MAX_RETRIES_PER_BATCH = 5
+_RETRY_DELAY_RE = re.compile(r"retry\s+in\s+(\d+(?:\.\d+)?)s", re.IGNORECASE)
+_PERMANENT_QUOTA_RE = re.compile(
+    r"(?:credit_balance_exhausted|insufficient_quota|limit:\s*0\b|per\s*day|perday|daily)",
+    re.IGNORECASE,
+)
 
 
 class IngestionError(Exception):
@@ -114,8 +125,11 @@ def validate_upload_metadata(filename: str | None, size_bytes: int) -> tuple[str
 
 
 def _clean_text(text: str) -> str:
-    """Remove PostgreSQL-incompatible NUL bytes and trim outer whitespace."""
-    return text.replace("\x00", "").strip()
+    """Strip NUL bytes and collapse excessive PDF whitespace to save embedding tokens."""
+    cleaned = text.replace("\x00", "")
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip()
 
 
 def extract_documents(filename: str, extension: str, data: bytes) -> list[LangChainDocument]:
@@ -207,21 +221,97 @@ def build_configured_embeddings() -> Embeddings:
         raise EmbeddingConfigurationError(str(exc)) from exc
 
 
+def _estimate_tokens(text: str) -> int:
+    """Conservatively estimate token count (~3 chars/token) for batch budgeting."""
+    return max(1, (len(text) + 2) // 3)
+
+
+def _build_embedding_batches(
+    texts: Sequence[str],
+    *,
+    max_chunks: int = _EMBED_BATCH_MAX_CHUNKS,
+    max_tokens: int = _EMBED_BATCH_MAX_TOKENS,
+) -> list[list[str]]:
+    """Split chunk texts into token- and count-bounded batches."""
+    batches: list[list[str]] = []
+    current_batch: list[str] = []
+    current_tokens = 0
+
+    for text in texts:
+        est_tokens = _estimate_tokens(text)
+        would_exceed = current_batch and (
+            len(current_batch) >= max_chunks or current_tokens + est_tokens > max_tokens
+        )
+        if would_exceed:
+            batches.append(current_batch)
+            current_batch = []
+            current_tokens = 0
+        current_batch.append(text)
+        current_tokens += est_tokens
+
+    if current_batch:
+        batches.append(current_batch)
+    return batches
+
+
+def _is_retryable_rate_limit(status_code: int, message: str) -> bool:
+    """Return True for transient per-minute rate limits, False for exhausted/daily quotas."""
+    if status_code != 429:
+        return False
+    return not _PERMANENT_QUOTA_RE.search(message)
+
+
+def _parse_retry_delay(message: str, attempt: int) -> float:
+    """Parse provider retry-in seconds or compute bounded exponential backoff."""
+    match = _RETRY_DELAY_RE.search(message)
+    if match:
+        parsed = float(match.group(1)) + 1.5
+        return min(70.0, max(5.0, parsed))
+    return min(60.0, 15.0 * (attempt + 1))
+
+
 async def generate_embeddings(
     chunks: list[LangChainDocument],
     embeddings_client: Embeddings | None = None,
+    *,
+    sleep_fn: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> list[list[float]]:
-    """Generate vector embeddings for split document chunks."""
+    """Generate vector embeddings using token-aware batches and TPM rate-limit backoff."""
     client = embeddings_client or build_configured_embeddings()
     texts = [chunk.page_content for chunk in chunks]
-    try:
-        vectors = await client.aembed_documents(texts)
-    except IngestionError:
-        raise
-    except Exception as exc:
-        logger.warning("Embedding generation failed (%s)", type(exc).__name__)
-        message, status_code = format_provider_error(exc, operation="Embedding generation")
-        raise EmbeddingGenerationError(message, status_code=status_code) from exc
+    batches = _build_embedding_batches(texts)
+    vectors: list[list[float]] = []
+
+    for batch_idx, batch in enumerate(batches, start=1):
+        batch_vectors: list[list[float]] | None = None
+        for attempt in range(_EMBED_MAX_RETRIES_PER_BATCH + 1):
+            try:
+                batch_vectors = await client.aembed_documents(batch)
+                break
+            except IngestionError:
+                raise
+            except Exception as exc:
+                message, status_code = format_provider_error(exc, operation="Embedding generation")
+                if attempt < _EMBED_MAX_RETRIES_PER_BATCH and _is_retryable_rate_limit(
+                    status_code, message
+                ):
+                    delay = _parse_retry_delay(message, attempt)
+                    logger.info(
+                        "Embedding TPM limit on batch %d/%d; retrying in %.1fs (attempt %d/%d)",
+                        batch_idx,
+                        len(batches),
+                        delay,
+                        attempt + 1,
+                        _EMBED_MAX_RETRIES_PER_BATCH,
+                    )
+                    await sleep_fn(delay)
+                    continue
+                logger.warning("Embedding generation failed (%s)", type(exc).__name__)
+                raise EmbeddingGenerationError(message, status_code=status_code) from exc
+
+        if batch_vectors is None or len(batch_vectors) != len(batch):
+            raise EmbeddingGenerationError("Embedding count did not match chunk count.")
+        vectors.extend(batch_vectors)
 
     if len(vectors) != len(chunks):
         raise EmbeddingGenerationError("Embedding count did not match chunk count.")

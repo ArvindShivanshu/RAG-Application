@@ -10,7 +10,10 @@ import httpx
 import openai
 import pytest
 from fastapi.testclient import TestClient
+from google.genai import errors as genai_errors
+from langchain_core.documents import Document as LangChainDocument
 from langchain_core.embeddings import Embeddings
+from langchain_google_genai._common import GoogleGenerativeAIError
 
 from app import main
 from app.config import settings
@@ -20,7 +23,9 @@ from app.ingestion_service import (
     FileTooLargeError,
     InvalidDocumentError,
     UnsupportedFileTypeError,
+    _build_embedding_batches,
     extract_documents,
+    generate_embeddings,
     ingest_file,
     split_documents,
     validate_upload_metadata,
@@ -330,3 +335,87 @@ def test_ingestion_endpoints_upload_and_list(monkeypatch: pytest.MonkeyPatch) ->
             assert cleared.json() == {"deleted_count": 1}
     finally:
         main.app.dependency_overrides.clear()
+
+
+def test_build_embedding_batches_respects_count_and_token_limits() -> None:
+    texts = ["a" * 3000 for _ in range(5)]  # ~1000 estimated tokens each
+    batches = _build_embedding_batches(texts, max_chunks=4, max_tokens=2200)
+    assert [len(b) for b in batches] == [2, 2, 1]
+
+
+class _TransientRateLimitEmbeddings(Embeddings):
+    def __init__(self, dims: int = 1536, *, permanent: bool = False) -> None:
+        self._dims = dims
+        self._permanent = permanent
+        self.calls = 0
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        self.calls += 1
+        if self.calls == 1:
+            if self._permanent:
+                req = httpx.Request("POST", "https://api.openai.com/v1/embeddings")
+                raise openai.RateLimitError(
+                    "no credits",
+                    response=httpx.Response(429, request=req),
+                    body={
+                        "code": "credit_balance_exhausted",
+                        "message": "You have no credits remaining.",
+                    },
+                )
+            cause = genai_errors.ClientError(
+                429,
+                {
+                    "error": {
+                        "code": 429,
+                        "status": "RESOURCE_EXHAUSTED",
+                        "message": (
+                            "Embed content tokens per minute limit exceeded on Free Tier. "
+                            "Please retry in 30.9499s."
+                        ),
+                    }
+                },
+                None,
+            )
+            err = GoogleGenerativeAIError("Error embedding content")
+            err.__cause__ = cause
+            raise err
+        return [[0.5] * self._dims for _ in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return [0.5] * self._dims
+
+
+async def test_generate_embeddings_retries_on_tpm_rate_limit_and_recovers() -> None:
+    sleep_delays: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        sleep_delays.append(seconds)
+
+    client = _TransientRateLimitEmbeddings(dims=settings.embedding_dimensions)
+    chunks = [
+        LangChainDocument(page_content="Chunk text one"),
+        LangChainDocument(page_content="Two"),
+    ]
+
+    vectors = await generate_embeddings(chunks, embeddings_client=client, sleep_fn=fake_sleep)
+
+    assert len(vectors) == 2
+    assert client.calls == 2
+    assert len(sleep_delays) == 1
+    assert sleep_delays[0] == pytest.approx(32.4499, rel=1e-3)
+
+
+async def test_generate_embeddings_fails_immediately_on_permanent_quota() -> None:
+    sleep_delays: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        sleep_delays.append(seconds)
+
+    client = _TransientRateLimitEmbeddings(dims=settings.embedding_dimensions, permanent=True)
+    chunks = [LangChainDocument(page_content="Chunk text")]
+
+    with pytest.raises(EmbeddingGenerationError, match="credit_balance_exhausted"):
+        await generate_embeddings(chunks, embeddings_client=client, sleep_fn=fake_sleep)
+
+    assert client.calls == 1
+    assert sleep_delays == []

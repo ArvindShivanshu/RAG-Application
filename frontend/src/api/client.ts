@@ -44,6 +44,7 @@ export async function uploadDocument(file: File): Promise<DocumentRecord> {
   formData.append("file", file);
 
   const { data } = await apiClient.post<DocumentRecord>("/ingest/upload", formData, {
+    timeout: 300000,
     headers: {
       "Content-Type": "multipart/form-data",
     },
