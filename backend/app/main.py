@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from app.config import settings
 from app.database import check_db_health, close_db, init_db
 from app.routers.ingestion import router as ingestion_router
+from app.routers.rag import router as rag_router
 
 logging.basicConfig(
     level=getattr(logging, settings.log_level, logging.INFO),
@@ -41,6 +42,7 @@ app = FastAPI(
 )
 
 app.include_router(ingestion_router)
+app.include_router(rag_router)
 
 
 @app.get("/", tags=["health"])

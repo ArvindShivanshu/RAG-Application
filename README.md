@@ -24,15 +24,18 @@ A clean, Dockerized backend for a Retrieval-Augmented Generation (RAG) applicati
     │   ├── models.py            # Document & DocumentChunk (Vector(1536)) ORM models
     │   ├── schemas.py           # Pydantic API response models
     │   ├── ingestion_service.py # .pdf/.txt/.md extraction, chunking & OpenAI embeddings
+    │   ├── rag_service.py       # Query embedding, pgvector top-4 search & grounded QA
     │   ├── routers/
     │   │   ├── __init__.py
-    │   │   └── ingestion.py     # POST /api/ingest/upload & GET /api/ingest/documents
+    │   │   ├── ingestion.py     # POST /api/ingest/upload & GET /api/ingest/documents
+    │   │   └── rag.py           # POST /api/rag/query
     │   └── main.py              # FastAPI app, router registration & health check (GET /)
     └── tests/
         ├── test_config.py
         ├── test_database.py
         ├── test_ingestion.py
-        └── test_main.py
+        ├── test_main.py
+        └── test_rag.py
 ```
 
 ## Quick Start (Docker Compose)
@@ -66,6 +69,11 @@ A clean, Dockerized backend for a Retrieval-Augmented Generation (RAG) applicati
 
    # List uploaded documents and indexing status
    curl http://localhost:8000/api/ingest/documents
+
+   # Ask a question against indexed documents
+   curl -X POST http://localhost:8000/api/rag/query \
+     -H "Content-Type: application/json" \
+     -d '{"question": "What does the uploaded guide say about pgvector?"}'
    ```
 
    Interactive API docs are available at `http://localhost:8000/docs`.

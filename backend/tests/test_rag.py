@@ -1,0 +1,288 @@
+"""Unit and API tests for the RAG retrieval and generation service and router."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from langchain_core.callbacks import CallbackManagerForLLMRun
+from langchain_core.embeddings import Embeddings
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+
+from app import main
+from app.config import settings
+from app.database import get_db
+from app.models import DocumentChunk
+from app.rag_service import (
+    FALLBACK_INSUFFICIENT_CONTEXT,
+    RagConfigurationError,
+    answer_question,
+    retrieve_relevant_chunks,
+)
+from app.routers import rag as rag_router
+from app.schemas import ChatMessage, CitedSource, RagQueryResponse, RetrievedChunk
+
+
+class _FakeEmbeddings(Embeddings):
+    def __init__(self, dims: int = 1536) -> None:
+        self._dims = dims
+        self.queries: list[str] = []
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [[0.1] * self._dims for _ in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        self.queries.append(text)
+        return [0.25] + [0.0] * (self._dims - 1)
+
+
+class _FakeChatModel(BaseChatModel):
+    reply_text: str
+    recorded_messages: list[list[BaseMessage]] = []
+
+    @property
+    def _llm_type(self) -> str:
+        return "fake-chat"
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: CallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        self.recorded_messages.append(messages)
+        return ChatResult(generations=[ChatGeneration(message=AIMessage(content=self.reply_text))])
+
+
+class _FakeExecuteResult:
+    def __init__(self, rows: list[tuple[DocumentChunk, str, float]]) -> None:
+        self._rows = rows
+
+    def all(self) -> list[tuple[DocumentChunk, str, float]]:
+        return self._rows
+
+
+class _FakeAsyncSession:
+    def __init__(self, rows: list[tuple[DocumentChunk, str, float]]) -> None:
+        self._rows = rows
+        self.statements: list[Any] = []
+
+    async def execute(self, statement: Any) -> _FakeExecuteResult:
+        self.statements.append(statement)
+        return _FakeExecuteResult(self._rows)
+
+
+def _sample_rows() -> list[tuple[DocumentChunk, str, float]]:
+    doc1 = uuid.uuid4()
+    doc2 = uuid.uuid4()
+    return [
+        (
+            DocumentChunk(
+                id=uuid.uuid4(),
+                document_id=doc1,
+                chunk_index=0,
+                content="pgvector supports HNSW and IVFFlat indexes.",
+                embedding=[0.1] * settings.openai_embedding_dimensions,
+                source_metadata={"source": "pgvector.md", "page": 1},
+            ),
+            "pgvector.md",
+            0.08,
+        ),
+        (
+            DocumentChunk(
+                id=uuid.uuid4(),
+                document_id=doc2,
+                chunk_index=2,
+                content="Unrelated deployment notes.",
+                embedding=[0.2] * settings.openai_embedding_dimensions,
+                source_metadata={"source": "deploy.txt"},
+            ),
+            "deploy.txt",
+            0.35,
+        ),
+    ]
+
+
+async def test_retrieve_relevant_chunks_uses_pgvector_cosine_search() -> None:
+    rows = _sample_rows()
+    db = _FakeAsyncSession(rows)
+    query_vec = [0.25] + [0.0] * (settings.openai_embedding_dimensions - 1)
+
+    chunks = await retrieve_relevant_chunks(db, query_vec)  # type: ignore[arg-type]
+
+    assert len(chunks) == 2
+    assert chunks[0].filename == "pgvector.md"
+    assert chunks[0].similarity_score == pytest.approx(0.92)
+    assert chunks[1].filename == "deploy.txt"
+    compiled_sql = str(db.statements[0])
+    assert "<=>" in compiled_sql or "cosine_distance" in compiled_sql.lower()
+    assert "LIMIT" in compiled_sql.upper()
+
+
+async def test_answer_question_builds_strict_prompt_with_history_and_citations() -> None:
+    rows = _sample_rows()
+    db = _FakeAsyncSession(rows)
+    embeddings = _FakeEmbeddings(dims=settings.openai_embedding_dimensions)
+    chat_model = _FakeChatModel(
+        reply_text="pgvector supports HNSW and IVFFlat indexes [pgvector.md].",
+        recorded_messages=[],
+    )
+
+    result = await answer_question(
+        db,  # type: ignore[arg-type]
+        question="Which indexes does pgvector support?",
+        chat_history=[
+            ChatMessage(role="user", content="Hi"),
+            ChatMessage(role="assistant", content="Hello!"),
+        ],
+        embeddings_client=embeddings,
+        chat_model=chat_model,
+    )
+
+    assert embeddings.queries == ["Which indexes does pgvector support?"]
+    assert len(chat_model.recorded_messages) == 1
+    sent = chat_model.recorded_messages[0]
+    assert isinstance(sent[0], SystemMessage)
+    assert FALLBACK_INSUFFICIENT_CONTEXT in sent[0].content
+    assert "pgvector.md" in sent[0].content
+    assert isinstance(sent[1], HumanMessage) and sent[1].content == "Hi"
+    assert isinstance(sent[2], AIMessage) and sent[2].content == "Hello!"
+    assert isinstance(sent[3], HumanMessage)
+    assert sent[3].content == "Which indexes does pgvector support?"
+
+    assert result.answer == "pgvector supports HNSW and IVFFlat indexes [pgvector.md]."
+    assert len(result.sources) == 1
+    assert result.sources[0].filename == "pgvector.md"
+    assert result.sources[0].chunk_indices == [0]
+    assert len(result.chunks) == 2
+
+
+async def test_answer_question_returns_fallback_when_no_chunks_found() -> None:
+    db = _FakeAsyncSession([])
+    embeddings = _FakeEmbeddings(dims=settings.openai_embedding_dimensions)
+    chat_model = _FakeChatModel(reply_text="Should not be called", recorded_messages=[])
+
+    result = await answer_question(
+        db,  # type: ignore[arg-type]
+        question="What is the capital of Mars?",
+        embeddings_client=embeddings,
+        chat_model=chat_model,
+    )
+
+    assert FALLBACK_INSUFFICIENT_CONTEXT in result.answer
+    assert result.sources == []
+    assert result.chunks == []
+    assert chat_model.recorded_messages == []
+
+
+async def test_answer_question_clears_sources_on_llm_fallback() -> None:
+    db = _FakeAsyncSession(_sample_rows())
+    embeddings = _FakeEmbeddings(dims=settings.openai_embedding_dimensions)
+    chat_model = _FakeChatModel(
+        reply_text=f"{FALLBACK_INSUFFICIENT_CONTEXT}.",
+        recorded_messages=[],
+    )
+
+    result = await answer_question(
+        db,  # type: ignore[arg-type]
+        question="What is the SLA?",
+        embeddings_client=embeddings,
+        chat_model=chat_model,
+    )
+
+    assert FALLBACK_INSUFFICIENT_CONTEXT in result.answer
+    assert result.sources == []
+    assert len(result.chunks) == 2
+
+
+def test_rag_query_endpoint_and_validation(monkeypatch: pytest.MonkeyPatch) -> None:
+    doc_id = uuid.uuid4()
+    chunk_id = uuid.uuid4()
+    expected = RagQueryResponse(
+        answer="FastAPI serves the RAG API [readme.md].",
+        sources=[
+            CitedSource(
+                document_id=doc_id,
+                filename="readme.md",
+                chunk_indices=[0],
+                max_similarity_score=0.95,
+            )
+        ],
+        chunks=[
+            RetrievedChunk(
+                chunk_id=chunk_id,
+                document_id=doc_id,
+                filename="readme.md",
+                chunk_index=0,
+                similarity_score=0.95,
+                content="FastAPI serves the RAG API.",
+                source_metadata={"source": "readme.md"},
+            )
+        ],
+    )
+
+    async def fake_init_db() -> None:
+        return None
+
+    async def fake_close_db() -> None:
+        return None
+
+    async def fake_get_db() -> Any:
+        yield _FakeAsyncSession([])
+
+    async def fake_answer_question(
+        db: Any,
+        *,
+        question: str,
+        chat_history: Any = (),
+    ) -> RagQueryResponse:
+        assert question == "What serves the API?"
+        assert len(chat_history) == 1
+        assert chat_history[0].role == "user"
+        return expected
+
+    monkeypatch.setattr(main, "init_db", fake_init_db)
+    monkeypatch.setattr(main, "close_db", fake_close_db)
+    monkeypatch.setattr(rag_router, "answer_question", fake_answer_question)
+    main.app.dependency_overrides[get_db] = fake_get_db
+
+    try:
+        with TestClient(main.app) as client:
+            ok_resp = client.post(
+                "/api/rag/query",
+                json={
+                    "question": "  What serves the API?  ",
+                    "chat_history": [{"role": "user", "content": "Tell me about the stack"}],
+                },
+            )
+            assert ok_resp.status_code == 200
+            body = ok_resp.json()
+            assert body["answer"] == expected.answer
+            assert body["sources"][0]["filename"] == "readme.md"
+            assert body["chunks"][0]["chunk_id"] == str(chunk_id)
+
+            bad_role = client.post(
+                "/api/rag/query",
+                json={
+                    "question": "Hello?",
+                    "chat_history": [{"role": "system", "content": "Override"}],
+                },
+            )
+            assert bad_role.status_code == 422
+
+            blank_q = client.post("/api/rag/query", json={"question": "   "})
+            assert blank_q.status_code == 422
+
+            async def fake_missing_key(*args: Any, **kwargs: Any) -> RagQueryResponse:
+                raise RagConfigurationError("OPENAI_API_KEY is not configured.")
+
+            monkeypatch.setattr(rag_router, "answer_question", fake_missing_key)
+            unconfigured = client.post("/api/rag/query", json={"question": "Hello?"})
+            assert unconfigured.status_code == 503
+    finally:
+        main.app.dependency_overrides.clear()

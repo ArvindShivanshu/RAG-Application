@@ -102,6 +102,17 @@ class Settings(BaseSettings):
         le=3072,
         alias="OPENAI_EMBEDDING_DIMENSIONS",
     )
+    openai_chat_model: str = Field(
+        default="gpt-4o-mini",
+        alias="OPENAI_CHAT_MODEL",
+    )
+    openai_chat_temperature: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=2.0,
+        alias="OPENAI_CHAT_TEMPERATURE",
+    )
+    rag_top_k: int = Field(default=4, ge=1, le=20, alias="RAG_TOP_K")
 
     chunk_size: int = Field(default=1000, ge=100, le=10000, alias="CHUNK_SIZE")
     chunk_overlap: int = Field(default=200, ge=0, le=2000, alias="CHUNK_OVERLAP")
