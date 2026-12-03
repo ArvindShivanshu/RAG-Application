@@ -30,6 +30,50 @@ function hasSupportedExtension(filename: string): boolean {
   return ALLOWED_EXTENSIONS.some((ext) => lower.endsWith(ext));
 }
 
+function buildPastedTextFile(rawText: string): File {
+  const firstWords = rawText
+    .trim()
+    .split(/\s+/)
+    .slice(0, 4)
+    .join("-")
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 32);
+  const stamp = new Date().toISOString().slice(11, 19).replace(/:/g, "");
+  const name = firstWords ? `pasted-${firstWords}.txt` : `pasted-note-${stamp}.txt`;
+  return new File([rawText], name, { type: "text/plain" });
+}
+
+function extractTransferFiles(dataTransfer: DataTransfer | null): File[] {
+  if (!dataTransfer) return [];
+  if (dataTransfer.files && dataTransfer.files.length > 0) {
+    return Array.from(dataTransfer.files);
+  }
+  const files: File[] = [];
+  for (const item of Array.from(dataTransfer.items ?? [])) {
+    if (item.kind === "file") {
+      const file = item.getAsFile();
+      if (file) files.push(file);
+    }
+  }
+  return files;
+}
+
+function hasTransferFiles(dataTransfer: DataTransfer | null): boolean {
+  return Boolean(dataTransfer && Array.from(dataTransfer.types ?? []).includes("Files"));
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return (
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLSelectElement ||
+    target.isContentEditable
+  );
+}
+
 function createEmptyChat(): ChatSession {
   const now = new Date().toISOString();
   return {
@@ -133,10 +177,13 @@ export function App() {
   const [deletingDocId, setDeletingDocId] = useState<string | null>(null);
   const [clearingDocs, setClearingDocs] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [isDraggingWindowFile, setIsDraggingWindowFile] = useState(false);
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [isQuerying, setIsQuerying] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
+  const dragCounterRef = useRef(0);
+  const uploadFilesRef = useRef<(files: FileList | File[]) => Promise<void>>(async () => {});
   const adoptedInitialDocsRef = useRef<boolean>(initialStateRef.current.hadStoredKey);
   const titleRequestsRef = useRef<Set<string>>(new Set());
 
@@ -306,6 +353,126 @@ export function App() {
       }
     }
   };
+
+  uploadFilesRef.current = handleUploadFiles;
+
+  const resetWindowDrag = useCallback(() => {
+    dragCounterRef.current = 0;
+    setIsDraggingWindowFile(false);
+  }, []);
+
+  const handlePasteFromClipboard = async () => {
+    try {
+      if (typeof navigator.clipboard?.read === "function") {
+        const items = await navigator.clipboard.read();
+        const extractedFiles: File[] = [];
+        for (const item of items) {
+          const fileType = item.types.find((t) =>
+            ["application/pdf", "text/markdown", "text/plain"].includes(t)
+          );
+          if (fileType === "application/pdf") {
+            const blob = await item.getType(fileType);
+            extractedFiles.push(new File([blob], "pasted-document.pdf", { type: fileType }));
+          } else if (fileType === "text/markdown") {
+            const blob = await item.getType(fileType);
+            extractedFiles.push(new File([blob], "pasted-note.md", { type: fileType }));
+          } else if (fileType === "text/plain") {
+            const text = (await (await item.getType(fileType)).text()).trim();
+            if (text) extractedFiles.push(buildPastedTextFile(text));
+          }
+        }
+        if (extractedFiles.length > 0) {
+          await uploadFilesRef.current(extractedFiles);
+          return;
+        }
+      }
+
+      if (typeof navigator.clipboard?.readText === "function") {
+        const text = (await navigator.clipboard.readText()).trim();
+        if (text) {
+          await uploadFilesRef.current([buildPastedTextFile(text)]);
+          return;
+        }
+      }
+      setUploadError("Clipboard is empty. Copy a document or text snippet first.");
+    } catch {
+      setUploadError("Press Cmd+V or Ctrl+V to paste a copied file or text directly.");
+    }
+  };
+
+  useEffect(() => {
+    const onDragEnter = (event: DragEvent) => {
+      if (!hasTransferFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      dragCounterRef.current += 1;
+      setIsDraggingWindowFile(true);
+    };
+
+    const onDragOver = (event: DragEvent) => {
+      if (!hasTransferFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = "copy";
+      }
+    };
+
+    const onDragLeave = (event: DragEvent) => {
+      if (!hasTransferFiles(event.dataTransfer)) return;
+      if (event.relatedTarget === null) {
+        dragCounterRef.current = 0;
+        setIsDraggingWindowFile(false);
+        return;
+      }
+      dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+      if (dragCounterRef.current === 0) {
+        setIsDraggingWindowFile(false);
+      }
+    };
+
+    const onDrop = (event: DragEvent) => {
+      if (!hasTransferFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      dragCounterRef.current = 0;
+      setIsDraggingWindowFile(false);
+      const files = extractTransferFiles(event.dataTransfer);
+      if (files.length > 0) {
+        void uploadFilesRef.current(files);
+      }
+    };
+
+    const onPaste = (event: ClipboardEvent) => {
+      const clipboardData = event.clipboardData;
+      const files = extractTransferFiles(clipboardData);
+      if (files.length > 0) {
+        event.preventDefault();
+        void uploadFilesRef.current(files);
+        return;
+      }
+
+      if (isEditableTarget(event.target)) {
+        return;
+      }
+
+      const text = clipboardData?.getData("text/plain").trim() ?? "";
+      if (text.length > 0) {
+        event.preventDefault();
+        void uploadFilesRef.current([buildPastedTextFile(text)]);
+      }
+    };
+
+    window.addEventListener("dragenter", onDragEnter);
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("dragleave", onDragLeave);
+    window.addEventListener("drop", onDrop);
+    window.addEventListener("paste", onPaste);
+    return () => {
+      window.removeEventListener("dragenter", onDragEnter);
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("dragleave", onDragLeave);
+      window.removeEventListener("drop", onDrop);
+      window.removeEventListener("paste", onPaste);
+    };
+  }, []);
 
   const handleStopStreaming = () => {
     abortRef.current?.abort();
@@ -628,7 +795,19 @@ export function App() {
   const indexedDocCount = activeDocuments.filter((doc) => doc.status === "indexed").length;
 
   return (
-    <div className="flex h-dvh w-full flex-col overflow-hidden bg-white text-zinc-950 md:flex-row dark:bg-[#09090b] dark:text-zinc-100">
+    <div className="relative flex h-dvh w-full flex-col overflow-hidden bg-white text-zinc-950 md:flex-row dark:bg-[#09090b] dark:text-zinc-100">
+      {isDraggingWindowFile && (
+        <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center bg-white/85 p-6 backdrop-blur-[2px] dark:bg-[#09090b]/85">
+          <div className="rounded-[var(--rb-r-xl)] border border-dashed border-zinc-400 bg-zinc-50 px-8 py-6 text-center dark:border-white/25 dark:bg-[#111113]">
+            <p className="text-sm font-medium text-zinc-950 dark:text-zinc-100">
+              Drop files to upload
+            </p>
+            <p className="mt-1 text-xs text-zinc-500">
+              PDF, TXT, or Markdown will be added to this chat
+            </p>
+          </div>
+        </div>
+      )}
       <DocumentSidebar
         documents={activeDocuments}
         chats={chats}
@@ -642,6 +821,8 @@ export function App() {
         uploadError={uploadError}
         onDismissError={() => setUploadError(null)}
         onUploadFiles={handleUploadFiles}
+        onPasteFromClipboard={() => void handlePasteFromClipboard()}
+        onWindowDragReset={resetWindowDrag}
         onDeleteDocument={handleDeleteDocument}
         onClearDocuments={handleClearDocuments}
         onNewChat={handleNewChat}

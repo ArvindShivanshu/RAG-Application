@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
+  ClipboardPaste,
   FileCode2,
   FileText,
   Loader2,
@@ -27,6 +28,8 @@ interface DocumentSidebarProps {
   uploadError: string | null;
   onDismissError: () => void;
   onUploadFiles: (files: FileList | File[]) => Promise<void>;
+  onPasteFromClipboard: () => void;
+  onWindowDragReset: () => void;
   onDeleteDocument: (documentId: string) => Promise<void>;
   onClearDocuments: () => Promise<void>;
   onNewChat: () => void;
@@ -97,6 +100,8 @@ export function DocumentSidebar({
   uploadError,
   onDismissError,
   onUploadFiles,
+  onPasteFromClipboard,
+  onWindowDragReset,
   onDeleteDocument,
   onClearDocuments,
   onNewChat,
@@ -123,6 +128,7 @@ export function DocumentSidebar({
     event.preventDefault();
     event.stopPropagation();
     setIsDragging(false);
+    onWindowDragReset();
     if (event.dataTransfer.files && event.dataTransfer.files.length > 0) {
       await onUploadFiles(event.dataTransfer.files);
     }
@@ -244,14 +250,28 @@ export function DocumentSidebar({
             <p className="text-xs font-medium text-zinc-900 dark:text-zinc-200">
               {uploadingFiles.length > 0 ? "Uploading files…" : "Add documents"}
             </p>
-            <p className="text-[11px] text-zinc-500">Drop PDF, TXT, or Markdown</p>
+            <p className="text-[11px] text-zinc-500">Drop or paste PDF, TXT, MD</p>
           </div>
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--rb-r-sm)] border border-zinc-200 bg-zinc-50 text-zinc-700 dark:border-white/[0.08] dark:bg-zinc-900 dark:text-zinc-300">
-            {uploadingFiles.length > 0 ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Plus className="h-3.5 w-3.5" />
-            )}
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onPasteFromClipboard();
+              }}
+              title="Paste copied file or text (Cmd/Ctrl+V)"
+              aria-label="Paste copied file or text"
+              className="flex h-7 w-7 items-center justify-center rounded-[var(--rb-r-sm)] border border-zinc-200 bg-zinc-50 text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 dark:border-white/[0.08] dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.08] dark:hover:text-zinc-100"
+            >
+              <ClipboardPaste className="h-3.5 w-3.5" />
+            </button>
+            <div className="flex h-7 w-7 items-center justify-center rounded-[var(--rb-r-sm)] border border-zinc-200 bg-zinc-50 text-zinc-700 dark:border-white/[0.08] dark:bg-zinc-900 dark:text-zinc-300">
+              {uploadingFiles.length > 0 ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Plus className="h-3.5 w-3.5" />
+              )}
+            </div>
           </div>
         </div>
 
