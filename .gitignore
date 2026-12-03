@@ -1,0 +1,40 @@
+# Environment variables & secrets (NEVER commit real credentials)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.secret
+secrets/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+ENV/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Local databases & Docker data
+*.db
+*.sqlite
+*.sqlite3
+postgres_data/
+
+# OS & editor files
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*.swo

@@ -1,0 +1,136 @@
+"""Pydantic-based settings management for the RAG backend."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
+
+_BACKEND_DIR = Path(__file__).resolve().parents[1]
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+_PLACEHOLDER_OPENAI_KEYS = frozenset(
+    {
+        "",
+        "your-openai-api-key-here",
+        "sk-your-openai-api-key-here",
+        "changeme",
+        "replace-me",
+        "placeholder",
+    }
+)
+
+_POSTGRES_SCHEMES = {
+    "postgres",
+    "postgresql",
+    "postgresql+psycopg",
+    "postgresql+psycopg2",
+}
+
+
+def _normalize_database_url(value: str | SecretStr) -> str:
+    """Normalize PostgreSQL connection URLs for SQLAlchemy's asyncpg driver."""
+    raw = value.get_secret_value() if isinstance(value, SecretStr) else value
+    cleaned = raw.strip()
+    if not cleaned:
+        raise ValueError("DATABASE_URL must not be empty.")
+
+    parts = urlsplit(cleaned)
+    scheme = parts.scheme.lower()
+    if scheme in _POSTGRES_SCHEMES:
+        scheme = "postgresql+asyncpg"
+
+    if scheme == "postgresql+asyncpg" and parts.query:
+        query_items = parse_qsl(parts.query, keep_blank_values=True)
+        has_ssl = any(k == "ssl" for k, _ in query_items)
+        normalized_query: list[tuple[str, str]] = []
+        for key, val in query_items:
+            if key == "sslmode":
+                if not has_ssl and val:
+                    normalized_query.append(("ssl", val))
+            else:
+                normalized_query.append((key, val))
+        query = urlencode(normalized_query)
+    else:
+        query = parts.query
+
+    return urlunsplit((scheme, parts.netloc, parts.path, query, parts.fragment))
+
+
+class Settings(BaseSettings):
+    """Typed application settings loaded from environment variables and `.env`."""
+
+    model_config = SettingsConfigDict(
+        env_file=(
+            ".env",
+            str(_BACKEND_DIR / ".env"),
+            str(_PROJECT_ROOT / ".env"),
+        ),
+        env_file_encoding="utf-8",
+        extra="ignore",
+        populate_by_name=True,
+    )
+
+    app_name: str = Field(default="RAG Backend API", alias="APP_NAME")
+    environment: Literal["development", "staging", "production"] = Field(
+        default="development",
+        alias="ENVIRONMENT",
+    )
+    log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+
+    database_url: SecretStr = Field(
+        default=SecretStr("postgresql+asyncpg://postgres:postgres@localhost:5432/rag_db"),
+        alias="DATABASE_URL",
+    )
+    openai_api_key: SecretStr = Field(
+        default=SecretStr(""),
+        alias="OPENAI_API_KEY",
+    )
+
+    db_pool_size: int = Field(default=5, ge=1, le=50, alias="DB_POOL_SIZE")
+    db_max_overflow: int = Field(default=10, ge=0, le=100, alias="DB_MAX_OVERFLOW")
+    db_echo: bool = Field(default=False, alias="DB_ECHO")
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _validate_database_url(cls, value: str | SecretStr) -> SecretStr:
+        return SecretStr(_normalize_database_url(value))
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _normalize_log_level(cls, value: str) -> str:
+        return value.strip().upper() or "INFO"
+
+    @property
+    def sqlalchemy_database_url(self) -> str:
+        """Return the normalized SQLAlchemy async database URL."""
+        return self.database_url.get_secret_value()
+
+    @property
+    def masked_database_url(self) -> str:
+        """Return a password-redacted database URL safe for logging."""
+        try:
+            return make_url(self.sqlalchemy_database_url).render_as_string(hide_password=True)
+        except ArgumentError:
+            return "<invalid-database-url>"
+
+    @property
+    def openai_configured(self) -> bool:
+        """Return True when a non-placeholder OpenAI API key is configured."""
+        raw_key = self.openai_api_key.get_secret_value().strip()
+        return raw_key.lower() not in _PLACEHOLDER_OPENAI_KEYS
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """Return a cached Settings instance."""
+    return Settings()
+
+
+settings = get_settings()

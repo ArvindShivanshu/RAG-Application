@@ -1,0 +1,59 @@
+"""FastAPI application entry point and root health-check endpoint."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
+
+from fastapi import FastAPI, status
+from fastapi.responses import JSONResponse
+
+from app.config import settings
+from app.database import check_db_health, close_db, init_db
+
+logging.basicConfig(
+    level=getattr(logging, settings.log_level, logging.INFO),
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """Run startup database initialization (pgvector) and clean shutdown."""
+    logger.info("Starting %s (%s)", settings.app_name, settings.environment)
+    await init_db()
+    try:
+        yield
+    finally:
+        await close_db()
+        logger.info("Shut down %s", settings.app_name)
+
+
+app = FastAPI(
+    title=settings.app_name,
+    version="0.1.0",
+    description="Dockerized FastAPI + PostgreSQL/pgvector backend for a RAG application.",
+    lifespan=lifespan,
+)
+
+
+@app.get("/", tags=["health"])
+async def root_health_check() -> JSONResponse:
+    """Return service health, PostgreSQL connectivity, and pgvector extension status."""
+    db_health = await check_db_health()
+    is_healthy = db_health.connected and db_health.pgvector_enabled
+
+    payload: dict[str, Any] = {
+        "status": "ok" if is_healthy else "degraded",
+        "service": settings.app_name,
+        "environment": settings.environment,
+        "database": "connected" if db_health.connected else "unavailable",
+        "pgvector_enabled": db_health.pgvector_enabled,
+        "pgvector_version": db_health.pgvector_version,
+        "openai_configured": settings.openai_configured,
+    }
+    status_code = status.HTTP_200_OK if is_healthy else status.HTTP_503_SERVICE_UNAVAILABLE
+    return JSONResponse(status_code=status_code, content=payload)
