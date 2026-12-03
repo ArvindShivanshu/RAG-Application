@@ -1,9 +1,23 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Bot, Check, Copy, Loader2, Square, Trash2, User, X } from "lucide-react";
+import { ArrowUp, Bot, Check, Copy, FileText, Loader2, Sparkles, Square, Trash2, User, X } from "lucide-react";
 
 import type { UiChatEntry } from "../types/rag";
 import { FormattedAnswer } from "./FormattedAnswer";
-import { SourceCitations } from "./SourceCitations";
+
+const SAMPLE_PROMPTS = [
+  {
+    title: "Summarize key points",
+    prompt: "Summarize the main points from the uploaded documents.",
+  },
+  {
+    title: "Extract sources & data",
+    prompt: "What key datasets, URLs, or sources are listed?",
+  },
+  {
+    title: "Core findings & citations",
+    prompt: "Explain the core findings and cite the document filenames.",
+  },
+];
 
 interface ChatPanelProps {
   messages: UiChatEntry[];
@@ -90,12 +104,39 @@ export function ChatPanel({
       >
         <div className="mx-auto flex h-full max-w-3xl flex-col space-y-6">
           {messages.length === 0 ? (
-            <div className="flex flex-1 items-center justify-center text-center">
-              <p className="text-sm text-slate-500">
+            <div className="flex flex-1 flex-col items-center justify-center py-6 text-center">
+              <div className="mb-3.5 rounded-2xl border border-sky-400/20 bg-sky-500/10 p-3 text-sky-400">
+                <Sparkles className="h-5 w-5" />
+              </div>
+
+              <h3 className="text-2xl font-semibold tracking-tight text-white">
+                Ask your knowledge base
+              </h3>
+              <p className="mt-2 max-w-md text-sm text-slate-400">
                 {indexedDocCount > 0
-                  ? "Type a question below to search your documents."
-                  : "Upload a PDF, TXT, or Markdown file on the left to get started."}
+                  ? "Ask a question below or pick a prompt to query your indexed files."
+                  : "Upload PDF, TXT, or Markdown files on the left, then ask anything below."}
               </p>
+
+              <div className="mt-6 grid w-full max-w-2xl gap-2.5 sm:grid-cols-3">
+                {SAMPLE_PROMPTS.map((item) => (
+                  <button
+                    key={item.title}
+                    type="button"
+                    onClick={() => void onSendQuestion(item.prompt)}
+                    disabled={isQuerying}
+                    className="group flex flex-col items-start gap-1.5 rounded-xl border border-white/10 bg-slate-900/65 p-3.5 text-left transition hover:border-sky-400/40 hover:bg-slate-900/95 disabled:opacity-50"
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-300 group-hover:text-sky-200">
+                      <FileText className="h-3.5 w-3.5" />
+                      {item.title}
+                    </span>
+                    <span className="text-xs leading-relaxed text-slate-400 group-hover:text-slate-300">
+                      {item.prompt}
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
           ) : (
             messages.map((entry) => (
@@ -152,13 +193,6 @@ export function ChatPanel({
                               )}
                             </button>
                           </div>
-                        )}
-
-                        {!entry.isStreaming && (
-                          <SourceCitations
-                            sources={entry.sources ?? []}
-                            chunks={entry.chunks ?? []}
-                          />
                         )}
                       </>
                     )}

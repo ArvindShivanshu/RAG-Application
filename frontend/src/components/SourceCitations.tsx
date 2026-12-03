@@ -15,6 +15,16 @@ export function SourceCitations({ sources, chunks }: SourceCitationsProps) {
     return null;
   }
 
+  const uniqueSources: CitedSource[] = [];
+  const seenFilenames = new Set<string>();
+  for (const src of sources) {
+    const key = src.filename.toLowerCase();
+    if (!seenFilenames.has(key)) {
+      seenFilenames.add(key);
+      uniqueSources.push(src);
+    }
+  }
+
   const citedDocIds = new Set(sources.map((src) => src.document_id));
   const displayedChunks =
     sources.length > 0 ? chunks.filter((c) => citedDocIds.has(c.document_id)) : chunks;
@@ -33,11 +43,11 @@ export function SourceCitations({ sources, chunks }: SourceCitationsProps) {
             <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
           )}
           <span className="text-slate-300">
-            {sources.length > 0
-              ? `Sources cited (${sources.length})`
+            {uniqueSources.length > 0
+              ? `Sources cited (${uniqueSources.length})`
               : `Retrieved excerpts checked (${chunks.length})`}
           </span>
-          {sources.map((source) => (
+          {uniqueSources.map((source) => (
             <span
               key={source.document_id}
               className="inline-flex items-center gap-1 rounded-full border border-indigo-400/25 bg-indigo-500/15 px-2 py-0.5 text-[11px] font-medium text-indigo-200"

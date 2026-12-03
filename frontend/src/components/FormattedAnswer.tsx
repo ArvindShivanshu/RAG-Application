@@ -1,13 +1,27 @@
 import { Fragment, type ReactNode } from "react";
+import katex from "katex";
 
 interface FormattedAnswerProps {
   content: string;
   isStreaming?: boolean;
 }
 
-function renderInline(text: string) {
-  const tokens = text.split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^\]\n]+\.(?:pdf|txt|md)\])/gi);
+const INLINE_REGEX =
+  /(`[^`]+`|\*\*[^*\n]+\*\*|\$[^$\n]+\$|\\\([^)\n]+\\\)|\[[^\]\n]+\.(?:pdf|txt|md)\](?:\s*[.,;:])?)/gi;
+
+function renderKatexHtml(expr: string, displayMode: boolean): string {
+  return katex.renderToString(expr.trim(), {
+    displayMode,
+    throwOnError: false,
+    strict: "ignore",
+  });
+}
+
+function renderInline(text: string): ReactNode[] {
+  const tokens = text.split(INLINE_REGEX);
   return tokens.map((token, idx) => {
+    if (!token) return null;
+
     if (token.startsWith("`") && token.endsWith("`") && token.length >= 2) {
       return (
         <code
@@ -18,103 +32,248 @@ function renderInline(text: string) {
         </code>
       );
     }
+
     if (token.startsWith("**") && token.endsWith("**") && token.length >= 4) {
       return (
         <strong key={idx} className="font-semibold text-white">
-          {token.slice(2, -2)}
+          {renderInline(token.slice(2, -2))}
         </strong>
       );
     }
-    if (/^\[[^\]\n]+\.(?:pdf|txt|md)\]$/i.test(token)) {
+
+    if (
+      (token.startsWith("$") && token.endsWith("$") && token.length > 2) ||
+      (token.startsWith("\\(") && token.endsWith("\\)") && token.length > 4)
+    ) {
+      const expr = token.startsWith("$") ? token.slice(1, -1) : token.slice(2, -2);
       return (
         <span
           key={idx}
-          className="mx-0.5 inline-flex items-center rounded-md border border-indigo-400/25 bg-indigo-500/15 px-1.5 py-0.5 text-[0.8em] font-medium text-indigo-200"
-        >
-          {token.slice(1, -1)}
-        </span>
+          className="mx-0.5 inline-block align-middle text-slate-100"
+          dangerouslySetInnerHTML={{ __html: renderKatexHtml(expr, false) }}
+        />
       );
     }
+
+    const citeMatch = token.match(/^\[([^\]\n]+\.(?:pdf|txt|md))\](?:\s*([.,;:]))?$/i);
+    if (citeMatch) {
+      const [, filename, punct] = citeMatch;
+      return (
+        <Fragment key={idx}>
+          <span className="ml-1 inline-flex items-center rounded-md border border-indigo-400/25 bg-indigo-500/15 px-1.5 py-0.5 text-[11px] font-medium text-indigo-200 align-baseline">
+            {filename}
+          </span>
+          {punct ?? ""}
+        </Fragment>
+      );
+    }
+
     return <Fragment key={idx}>{token}</Fragment>;
   });
 }
 
-export function FormattedAnswer({ content, isStreaming = false }: FormattedAnswerProps) {
-  const segments = content.split(/(```[\s\S]*?```)/g);
-  const renderedElements: ReactNode[] = [];
+type BlockNode =
+  | { kind: "code"; value: string }
+  | { kind: "math"; value: string }
+  | { kind: "heading"; level: number; value: string }
+  | { kind: "ul"; items: string[] }
+  | { kind: "ol"; items: string[] }
+  | { kind: "paragraph"; value: string };
 
-  segments.forEach((segment, segIdx) => {
-    const isLastSegment = segIdx === segments.length - 1;
+function parseBlocks(text: string): BlockNode[] {
+  const normalized = text.replace(/\r\n/g, "\n");
+  const segments = normalized.split(/(```[\s\S]*?```)/g);
+  const blocks: BlockNode[] = [];
+
+  for (const segment of segments) {
+    if (!segment) continue;
 
     if (segment.startsWith("```") && segment.endsWith("```")) {
       const inner = segment.slice(3, -3).replace(/^[a-zA-Z0-9_-]+\n/, "");
-      renderedElements.push(
+      blocks.push({ kind: "code", value: inner.trimEnd() });
+      continue;
+    }
+
+    const lines = segment.split("\n");
+    let i = 0;
+
+    while (i < lines.length) {
+      const raw = lines[i];
+      const trimmed = raw.trim();
+
+      if (!trimmed) {
+        i += 1;
+        continue;
+      }
+
+      // Single-line $$...$$ or \[...\] display math
+      if (
+        (trimmed.startsWith("$$") && trimmed.endsWith("$$") && trimmed.length > 4) ||
+        (trimmed.startsWith("\\[") && trimmed.endsWith("\\]") && trimmed.length > 4)
+      ) {
+        const expr = trimmed.slice(2, -2).trim();
+        blocks.push({ kind: "math", value: expr });
+        i += 1;
+        continue;
+      }
+
+      // Multi-line $$ ... $$ or \[ ... \] display math
+      if (trimmed.startsWith("$$") || trimmed.startsWith("\\[")) {
+        const closeToken = trimmed.startsWith("$$") ? "$$" : "\\]";
+        const firstPart = trimmed.slice(2).trim();
+        const collected: string[] = firstPart ? [firstPart] : [];
+        let j = i + 1;
+        let closed = false;
+        while (j < lines.length) {
+          const lineTrim = lines[j].trim();
+          if (lineTrim.endsWith(closeToken)) {
+            const lastPart = lineTrim.slice(0, -closeToken.length).trim();
+            if (lastPart) collected.push(lastPart);
+            closed = true;
+            j += 1;
+            break;
+          }
+          collected.push(lines[j]);
+          j += 1;
+        }
+        if (closed) {
+          blocks.push({ kind: "math", value: collected.join("\n") });
+          i = j;
+          continue;
+        }
+      }
+
+      // Heading (# / ## / ###)
+      const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+      if (headingMatch) {
+        blocks.push({ kind: "heading", level: headingMatch[1].length, value: headingMatch[2] });
+        i += 1;
+        continue;
+      }
+
+      // Unordered bullet list (- or * followed by space)
+      if (/^[-*]\s+/.test(trimmed)) {
+        const items: string[] = [];
+        while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
+          items.push(lines[i].trim().replace(/^[-*]\s+/, ""));
+          i += 1;
+        }
+        blocks.push({ kind: "ul", items });
+        continue;
+      }
+
+      // Ordered list (1. 2. ...)
+      if (/^\d+\.\s+/.test(trimmed)) {
+        const items: string[] = [];
+        while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+          items.push(lines[i].trim().replace(/^\d+\.\s+/, ""));
+          i += 1;
+        }
+        blocks.push({ kind: "ol", items });
+        continue;
+      }
+
+      // Standard paragraph lines until next blank line or structural block start
+      const paraLines: string[] = [];
+      while (i < lines.length) {
+        const t = lines[i].trim();
+        if (
+          !t ||
+          t.startsWith("$$") ||
+          t.startsWith("\\[") ||
+          /^#{1,4}\s+/.test(t) ||
+          /^[-*]\s+/.test(t) ||
+          /^\d+\.\s+/.test(t)
+        ) {
+          break;
+        }
+        paraLines.push(lines[i].trimEnd());
+        i += 1;
+      }
+      if (paraLines.length > 0) {
+        blocks.push({ kind: "paragraph", value: paraLines.join("\n") });
+      }
+    }
+  }
+
+  return blocks;
+}
+
+export function FormattedAnswer({ content, isStreaming = false }: FormattedAnswerProps) {
+  const blocks = parseBlocks(content);
+  const renderedElements: ReactNode[] = blocks.map((block, blockIdx) => {
+    const isLast = blockIdx === blocks.length - 1;
+
+    if (block.kind === "code") {
+      return (
         <pre
-          key={segIdx}
+          key={blockIdx}
           className="overflow-x-auto rounded-xl border border-white/10 bg-slate-950/90 p-3.5 font-mono text-xs text-slate-200"
         >
           <code>
-            {inner.trimEnd()}
-            {isStreaming && isLastSegment && <span className="rag-stream-cursor" />}
+            {block.value}
+            {isStreaming && isLast && <span className="rag-stream-cursor" />}
           </code>
         </pre>
       );
-      return;
     }
 
-    const blocks = segment
-      .split(/\n{2,}/)
-      .map((block) => block.trim())
-      .filter(Boolean);
-
-    blocks.forEach((block, blockIdx) => {
-      const isLastBlock = isLastSegment && blockIdx === blocks.length - 1;
-      const lines = block.split("\n").map((line) => line.trimEnd());
-
-      const isBulletList = lines.every((line) => /^[-*]\s+/.test(line.trim()));
-      if (isBulletList) {
-        renderedElements.push(
-          <ul key={`${segIdx}-${blockIdx}`} className="list-disc space-y-1.5 pl-5 text-slate-200">
-            {lines.map((line, lineIdx) => (
-              <li key={lineIdx}>
-                {renderInline(line.trim().replace(/^[-*]\s+/, ""))}
-                {isStreaming && isLastBlock && lineIdx === lines.length - 1 && (
-                  <span className="rag-stream-cursor" />
-                )}
-              </li>
-            ))}
-          </ul>
-        );
-        return;
-      }
-
-      const isOrderedList = lines.every((line) => /^\d+\.\s+/.test(line.trim()));
-      if (isOrderedList) {
-        renderedElements.push(
-          <ol
-            key={`${segIdx}-${blockIdx}`}
-            className="list-decimal space-y-1.5 pl-5 text-slate-200"
-          >
-            {lines.map((line, lineIdx) => (
-              <li key={lineIdx}>
-                {renderInline(line.trim().replace(/^\d+\.\s+/, ""))}
-                {isStreaming && isLastBlock && lineIdx === lines.length - 1 && (
-                  <span className="rag-stream-cursor" />
-                )}
-              </li>
-            ))}
-          </ol>
-        );
-        return;
-      }
-
-      renderedElements.push(
-        <p key={`${segIdx}-${blockIdx}`} className="whitespace-pre-wrap text-slate-200">
-          {renderInline(block)}
-          {isStreaming && isLastBlock && <span className="rag-stream-cursor" />}
-        </p>
+    if (block.kind === "math") {
+      return (
+        <div
+          key={blockIdx}
+          className="overflow-x-auto rounded-xl border border-white/10 bg-slate-950/75 px-4 py-3 text-center text-slate-100"
+          dangerouslySetInnerHTML={{ __html: renderKatexHtml(block.value, true) }}
+        />
       );
-    });
+    }
+
+    if (block.kind === "heading") {
+      const sizeCls = block.level <= 2 ? "text-base font-semibold" : "text-sm font-semibold";
+      return (
+        <h4 key={blockIdx} className={`${sizeCls} text-white`}>
+          {renderInline(block.value)}
+          {isStreaming && isLast && <span className="rag-stream-cursor" />}
+        </h4>
+      );
+    }
+
+    if (block.kind === "ul") {
+      return (
+        <ul key={blockIdx} className="list-disc space-y-2 pl-5 text-slate-200">
+          {block.items.map((item, itemIdx) => (
+            <li key={itemIdx} className="leading-relaxed">
+              {renderInline(item)}
+              {isStreaming && isLast && itemIdx === block.items.length - 1 && (
+                <span className="rag-stream-cursor" />
+              )}
+            </li>
+          ))}
+        </ul>
+      );
+    }
+
+    if (block.kind === "ol") {
+      return (
+        <ol key={blockIdx} className="list-decimal space-y-2 pl-5 text-slate-200">
+          {block.items.map((item, itemIdx) => (
+            <li key={itemIdx} className="leading-relaxed">
+              {renderInline(item)}
+              {isStreaming && isLast && itemIdx === block.items.length - 1 && (
+                <span className="rag-stream-cursor" />
+              )}
+            </li>
+          ))}
+        </ol>
+      );
+    }
+
+    return (
+      <p key={blockIdx} className="whitespace-pre-wrap leading-relaxed text-slate-200">
+        {renderInline(block.value)}
+        {isStreaming && isLast && <span className="rag-stream-cursor" />}
+      </p>
+    );
   });
 
   if (renderedElements.length === 0 && isStreaming) {
