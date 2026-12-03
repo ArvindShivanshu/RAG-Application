@@ -1,22 +1,28 @@
 import { useEffect, useRef, useState } from "react";
-import { Bot, Loader2, Send, Sparkles, Trash2, User } from "lucide-react";
+import { Bot, Check, Copy, Loader2, Send, Sparkles, Square, Trash2, User } from "lucide-react";
 
 import type { UiChatEntry } from "../types/rag";
 import { FormattedAnswer } from "./FormattedAnswer";
 import { SourceCitations } from "./SourceCitations";
+import Aurora from "./ui/Aurora";
+import BlurText from "./ui/BlurText";
+import ShinyText from "./ui/ShinyText";
+import SpotlightCard from "./ui/SpotlightCard";
+import StarBorder from "./ui/StarBorder";
 
 interface ChatPanelProps {
   messages: UiChatEntry[];
   isQuerying: boolean;
   indexedDocCount: number;
   onSendQuestion: (question: string) => Promise<void>;
+  onStopStreaming: () => void;
   onClearChat: () => void;
 }
 
 const SAMPLE_PROMPTS = [
   "Summarize the main points from the uploaded documents.",
-  "What key terms or technologies are mentioned?",
-  "List the steps or requirements described in the files.",
+  "What key datasets, URLs, or sources are listed?",
+  "Explain the core findings and cite the document filenames.",
 ];
 
 export function ChatPanel({
@@ -24,9 +30,11 @@ export function ChatPanel({
   isQuerying,
   indexedDocCount,
   onSendQuestion,
+  onStopStreaming,
   onClearChat,
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -52,13 +60,36 @@ export function ChatPanel({
     }
   };
 
+  const handleCopy = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1600);
+    } catch {
+      // Clipboard unavailable in insecure contexts
+    }
+  };
+
   return (
-    <main className="flex min-h-0 flex-1 flex-col bg-white">
-      <header className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+    <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[#06080f]">
+      <div className="pointer-events-none absolute inset-0 overflow-hidden opacity-55">
+        <Aurora
+          colorStops={["#0ea5e9", "#6366f1", "#10b981"]}
+          amplitude={0.9}
+          blend={0.6}
+          speed={0.45}
+          height={0.55}
+          opacity={0.42}
+          mouseInteraction={false}
+        />
+      </div>
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#06080f]/30 via-[#06080f]/75 to-[#06080f]" />
+
+      <header className="relative z-10 flex items-center justify-between border-b border-white/10 bg-slate-950/45 px-6 py-4 backdrop-blur-md">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">Document Q&amp;A</h2>
-          <p className="text-xs text-slate-500">
-            Grounded answers from {indexedDocCount} indexed document
+          <h2 className="text-base font-semibold tracking-tight text-white">Document Q&amp;A</h2>
+          <p className="text-xs text-slate-400">
+            Grounded retrieval from {indexedDocCount} indexed document
             {indexedDocCount === 1 ? "" : "s"}
           </p>
         </div>
@@ -68,7 +99,7 @@ export function ChatPanel({
             type="button"
             onClick={onClearChat}
             disabled={isQuerying}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
           >
             <Trash2 className="h-3.5 w-3.5" />
             Clear chat
@@ -76,32 +107,47 @@ export function ChatPanel({
         )}
       </header>
 
-      <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
+      <div className="relative z-10 flex-1 overflow-y-auto px-4 py-6 sm:px-8">
         <div className="mx-auto max-w-3xl space-y-6">
           {messages.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-center">
-              <div className="mb-4 rounded-2xl bg-indigo-50 p-3.5 text-indigo-600">
+            <div className="flex flex-col items-center justify-center py-14 text-center sm:py-20">
+              <div className="mb-4 rounded-2xl border border-indigo-400/25 bg-indigo-500/15 p-3.5 text-indigo-300 shadow-[0_0_25px_rgba(99,102,241,0.25)]">
                 <Sparkles className="h-6 w-6" />
               </div>
-              <h3 className="text-lg font-semibold text-slate-900">
-                Ask anything about your uploaded documents
-              </h3>
-              <p className="mt-2 max-w-md text-sm text-slate-500">
-                Answers are generated strictly from the top matching chunks retrieved via pgvector
-                cosine similarity, with expandable source citations.
+
+              <BlurText
+                text="Ask your knowledge base"
+                delay={65}
+                animateBy="words"
+                direction="top"
+                trigger="load"
+                className="justify-center text-2xl font-semibold tracking-tight text-white sm:text-3xl"
+              />
+
+              <p className="mt-3 max-w-md text-sm leading-relaxed text-slate-400">
+                Responses stream in real time strictly from your top{" "}
+                <span className="text-slate-200">pgvector</span> document matches, complete with
+                expandable source citations.
               </p>
 
-              <div className="mt-6 grid w-full max-w-xl gap-2 sm:grid-cols-3">
+              <div className="mt-8 grid w-full max-w-2xl gap-3 sm:grid-cols-3">
                 {SAMPLE_PROMPTS.map((prompt) => (
-                  <button
+                  <SpotlightCard
                     key={prompt}
-                    type="button"
-                    onClick={() => void onSendQuestion(prompt)}
-                    disabled={isQuerying}
-                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-left text-xs leading-relaxed text-slate-700 transition hover:border-indigo-300 hover:bg-indigo-50/40"
+                    theme="dark"
+                    spotlightColor="rgba(56, 189, 248, 0.2)"
+                    intensity={0.9}
+                    className="rounded-xl border border-white/10 bg-slate-900/75 text-left transition hover:border-sky-400/35"
                   >
-                    {prompt}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => void onSendQuestion(prompt)}
+                      disabled={isQuerying}
+                      className="h-full w-full p-3.5 text-left text-xs leading-relaxed text-slate-300 transition hover:text-white"
+                    >
+                      {prompt}
+                    </button>
+                  </SpotlightCard>
                 ))}
               </div>
             </div>
@@ -112,37 +158,79 @@ export function ChatPanel({
                 className={`flex gap-3 ${entry.role === "user" ? "justify-end" : "justify-start"}`}
               >
                 {entry.role === "assistant" && (
-                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-indigo-400/30 bg-indigo-500/15 text-indigo-300 shadow-[0_0_15px_rgba(99,102,241,0.2)]">
                     <Bot className="h-4 w-4" />
                   </div>
                 )}
 
-                <div
-                  className={`max-w-[85%] rounded-2xl px-4 py-3 ${
-                    entry.role === "user"
-                      ? "bg-slate-900 text-sm leading-relaxed text-white"
-                      : entry.isError
-                        ? "border border-rose-200 bg-rose-50 text-sm text-rose-700"
-                        : "w-full border border-slate-200 bg-white shadow-2xs"
-                  }`}
-                >
-                  {entry.role === "user" ? (
+                {entry.role === "user" ? (
+                  <div className="max-w-[82%] rounded-2xl border border-indigo-400/20 bg-gradient-to-br from-indigo-600/90 to-sky-600/80 px-4 py-3 text-sm leading-relaxed text-white shadow-[0_8px_24px_-12px_rgba(56,189,248,0.5)]">
                     <p className="whitespace-pre-wrap">{entry.content}</p>
-                  ) : entry.isError ? (
+                  </div>
+                ) : entry.isError ? (
+                  <div className="max-w-[85%] rounded-2xl border border-rose-400/25 bg-rose-500/10 px-4 py-3 text-sm text-rose-200 backdrop-blur-md">
                     <p>{entry.content}</p>
-                  ) : (
-                    <>
-                      <FormattedAnswer content={entry.content} />
-                      <SourceCitations
-                        sources={entry.sources ?? []}
-                        chunks={entry.chunks ?? []}
-                      />
-                    </>
-                  )}
-                </div>
+                  </div>
+                ) : (
+                  <SpotlightCard
+                    theme="dark"
+                    spotlightColor="rgba(99, 102, 241, 0.14)"
+                    intensity={0.75}
+                    className="w-full max-w-[88%] rounded-2xl border border-white/10 bg-slate-900/75 px-4 py-3.5 backdrop-blur-md"
+                  >
+                    {entry.isStreaming && entry.content.length === 0 ? (
+                      <div className="flex items-center gap-2.5 py-0.5 text-sm">
+                        <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
+                        <ShinyText
+                          text={
+                            entry.stage === "generating"
+                              ? "Synthesizing grounded answer…"
+                              : "Searching vector database…"
+                          }
+                          color="#94a3b8"
+                          shineColor="#38bdf8"
+                          speed={1.8}
+                        />
+                      </div>
+                    ) : (
+                      <>
+                        <FormattedAnswer content={entry.content} isStreaming={entry.isStreaming} />
+
+                        {!entry.isStreaming && (
+                          <div className="mt-2 flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() => void handleCopy(entry.id, entry.content)}
+                              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-slate-400 transition hover:bg-white/5 hover:text-slate-200"
+                            >
+                              {copiedId === entry.id ? (
+                                <>
+                                  <Check className="h-3 w-3 text-emerald-400" />
+                                  <span className="text-emerald-300">Copied</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3 w-3" />
+                                  <span>Copy</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        )}
+
+                        {!entry.isStreaming && (
+                          <SourceCitations
+                            sources={entry.sources ?? []}
+                            chunks={entry.chunks ?? []}
+                          />
+                        )}
+                      </>
+                    )}
+                  </SpotlightCard>
+                )}
 
                 {entry.role === "user" && (
-                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-200 text-slate-700">
+                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/10 text-slate-200">
                     <User className="h-4 w-4" />
                   </div>
                 )}
@@ -150,45 +238,57 @@ export function ChatPanel({
             ))
           )}
 
-          {isQuerying && (
-            <div className="flex items-start gap-3">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
-                <Bot className="h-4 w-4" />
-              </div>
-              <div className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-                <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
-                Searching relevant chunks and generating answer…
-              </div>
-            </div>
-          )}
-
           <div ref={bottomRef} />
         </div>
       </div>
 
-      <div className="border-t border-slate-200 bg-white px-4 py-4 sm:px-8">
-        <form onSubmit={handleSubmit} className="mx-auto flex max-w-3xl items-end gap-2">
-          <textarea
-            rows={1}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="Ask a question about your uploaded documents… (Enter to send)"
-            className="max-h-40 min-h-[44px] flex-1 resize-y rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={!input.trim() || isQuerying}
-            className="inline-flex h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-4 text-sm font-medium text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+      <div className="relative z-10 border-t border-white/10 bg-slate-950/60 px-4 py-4 backdrop-blur-xl sm:px-8">
+        <div className="mx-auto max-w-3xl">
+          <StarBorder
+            as="div"
+            theme="dark"
+            color="#818cf8"
+            trailColor="#38bdf8"
+            backgroundColor="#0b1020"
+            borderColor="rgba(255, 255, 255, 0.1)"
+            radius={16}
+            duration={4.5}
+            thickness={1.4}
+            hover="brighten"
+            className="block w-full"
           >
-            {isQuerying ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Send className="h-4 w-4" />
-            )}
-            <span>Ask</span>
-          </button>
-        </form>
+            <form onSubmit={handleSubmit} className="flex w-full items-end gap-2 p-2">
+              <textarea
+                rows={1}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder="Ask a question about your uploaded documents… (Enter to send)"
+                className="max-h-40 min-h-[42px] flex-1 resize-none bg-transparent px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
+              />
+
+              {isQuerying ? (
+                <button
+                  type="button"
+                  onClick={onStopStreaming}
+                  className="inline-flex h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-rose-400/30 bg-rose-500/15 px-3.5 text-xs font-medium text-rose-200 transition hover:bg-rose-500/25"
+                >
+                  <Square className="h-3.5 w-3.5 fill-current" />
+                  <span>Stop</span>
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!input.trim()}
+                  className="inline-flex h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-500 to-sky-500 px-4 text-sm font-medium text-white shadow-[0_0_20px_rgba(99,102,241,0.35)] transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Send className="h-4 w-4" />
+                  <span>Ask</span>
+                </button>
+              )}
+            </form>
+          </StarBorder>
+        </div>
       </div>
     </main>
   );

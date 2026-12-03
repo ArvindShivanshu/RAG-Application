@@ -6,6 +6,8 @@ import type {
   DocumentRecord,
   HealthStatus,
   RagQueryResponse,
+  RetrievedChunk,
+  StreamStage,
 } from "../types/rag";
 
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
@@ -46,6 +48,100 @@ export async function queryRag(
     chat_history: chatHistory,
   });
   return data;
+}
+
+export interface StreamRagCallbacks {
+  onStatus?: (stage: StreamStage) => void;
+  onContext?: (chunks: RetrievedChunk[]) => void;
+  onToken?: (delta: string) => void;
+  onDone?: (payload: RagQueryResponse) => void;
+  onError?: (detail: string) => void;
+}
+
+export async function streamRag(
+  question: string,
+  chatHistory: ChatMessage[],
+  callbacks: StreamRagCallbacks,
+  signal?: AbortSignal
+): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/rag/stream`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      question,
+      chat_history: chatHistory,
+    }),
+    signal,
+  });
+
+  if (!response.ok || !response.body) {
+    let detail = `Request failed with status ${response.status}`;
+    try {
+      const payload = (await response.json()) as { detail?: string };
+      if (payload.detail) detail = payload.detail;
+    } catch {
+      // Ignore non-JSON error bodies
+    }
+    throw new Error(detail);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  const processEventBlock = (rawBlock: string) => {
+    const lines = rawBlock.split("\n");
+    let eventName = "message";
+    const dataLines: string[] = [];
+
+    for (const rawLine of lines) {
+      const line = rawLine.replace(/\r$/, "");
+      if (line.startsWith("event:")) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith("data:")) {
+        dataLines.push(line.slice(5).trimStart());
+      }
+    }
+
+    if (dataLines.length === 0) return;
+    const parsed = JSON.parse(dataLines.join("\n")) as Record<string, unknown>;
+
+    if (eventName === "status" && typeof parsed.stage === "string") {
+      callbacks.onStatus?.(parsed.stage as StreamStage);
+    } else if (eventName === "context" && Array.isArray(parsed.chunks)) {
+      callbacks.onContext?.(parsed.chunks as RetrievedChunk[]);
+    } else if (eventName === "token" && typeof parsed.delta === "string") {
+      callbacks.onToken?.(parsed.delta);
+    } else if (eventName === "done") {
+      callbacks.onDone?.(parsed as unknown as RagQueryResponse);
+    } else if (eventName === "error") {
+      const detail =
+        typeof parsed.detail === "string" ? parsed.detail : "Streaming generation failed.";
+      callbacks.onError?.(detail);
+    }
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    let separatorIdx = buffer.indexOf("\n\n");
+    while (separatorIdx !== -1) {
+      const rawBlock = buffer.slice(0, separatorIdx);
+      buffer = buffer.slice(separatorIdx + 2);
+      if (rawBlock.trim()) {
+        processEventBlock(rawBlock);
+      }
+      separatorIdx = buffer.indexOf("\n\n");
+    }
+  }
+
+  if (buffer.trim()) {
+    processEventBlock(buffer);
+  }
 }
 
 export function extractErrorMessage(error: unknown): string {

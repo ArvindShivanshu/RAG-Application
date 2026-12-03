@@ -29,9 +29,10 @@ A clean, Dockerized full-stack Retrieval-Augmented Generation (RAG) application 
 │   │   ├── routers/
 │   │   │   ├── __init__.py
 │   │   │   ├── ingestion.py     # POST /api/ingest/upload & GET /api/ingest/documents
-│   │   │   └── rag.py           # POST /api/rag/query
+│   │   │   └── rag.py           # POST /api/rag/query & POST /api/rag/stream (SSE)
 │   │   └── main.py              # FastAPI app, CORS, router registration & health check
 │   └── tests/
+│       ├── test_ai_provider.py
 │       ├── test_config.py
 │       ├── test_database.py
 │       ├── test_ingestion.py
@@ -45,8 +46,8 @@ A clean, Dockerized full-stack Retrieval-Augmented Generation (RAG) application 
     ├── tsconfig.json
     ├── vite.config.ts           # Proxies /api to FastAPI (localhost:8000 or backend:8000)
     └── src/
-        ├── api/client.ts        # Axios API client
-        ├── components/          # Upload sidebar, chat panel, formatted answers, citations
+        ├── api/client.ts        # Axios + SSE streaming API client
+        ├── components/          # Sidebar, chat panel, citations, and animated UI primitives
         ├── types/rag.ts
         ├── App.tsx
         └── main.tsx

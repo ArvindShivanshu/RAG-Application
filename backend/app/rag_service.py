@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
 from langchain_core.embeddings import Embeddings
@@ -171,10 +171,12 @@ def _build_messages(
     return messages
 
 
-def _extract_answer_text(content: Any) -> str:
-    """Normalize LangChain message content (string or structured parts) into plain text."""
+def _extract_delta_text(content: Any) -> str:
+    """Normalize LangChain message/chunk content into text without stripping spaces."""
+    if content is None:
+        return ""
     if isinstance(content, str):
-        return content.strip()
+        return content
     if isinstance(content, list):
         parts: list[str] = []
         for item in content:
@@ -182,8 +184,13 @@ def _extract_answer_text(content: Any) -> str:
                 parts.append(item)
             elif isinstance(item, dict) and isinstance(item.get("text"), str):
                 parts.append(item["text"])
-        return "".join(parts).strip()
-    return str(content).strip()
+        return "".join(parts)
+    return str(content)
+
+
+def _extract_answer_text(content: Any) -> str:
+    """Normalize final LangChain message content into trimmed plain text."""
+    return _extract_delta_text(content).strip()
 
 
 def _build_cited_sources(answer: str, chunks: Sequence[RetrievedChunk]) -> list[CitedSource]:
@@ -246,6 +253,35 @@ async def _invoke_with_fallback(
     raise RagExecutionError(message, status_code=status_code) from last_error
 
 
+async def _prepare_rag_context(
+    db: AsyncSession,
+    *,
+    question: str,
+    chat_history: Sequence[ChatMessage],
+    top_k: int | None,
+    embeddings_client: Embeddings | None,
+) -> tuple[list[RetrievedChunk], list[BaseMessage]]:
+    """Validate question, embed query, retrieve top-k chunks, and build chat messages."""
+    cleaned_question = question.strip()
+    if not cleaned_question:
+        raise RagError("Question must not be empty.", status_code=400)
+
+    query_vector = await embed_query(cleaned_question, embeddings_client=embeddings_client)
+    chunks = await retrieve_relevant_chunks(db, query_vector, top_k=top_k)
+    messages = _build_messages(cleaned_question, chunks, chat_history) if chunks else []
+    return chunks, messages
+
+
+def _resolve_chat_candidates(chat_model: BaseChatModel | None) -> list[BaseChatModel]:
+    """Return explicit test chat model or configured primary+fallback provider clients."""
+    if chat_model is not None:
+        return [chat_model]
+    try:
+        return build_chat_candidates()
+    except ProviderConfigurationError as exc:
+        raise RagConfigurationError(str(exc)) from exc
+
+
 async def answer_question(
     db: AsyncSession,
     *,
@@ -256,12 +292,13 @@ async def answer_question(
     chat_model: BaseChatModel | None = None,
 ) -> RagQueryResponse:
     """Run the full RAG pipeline: embed query, retrieve top-k chunks, and generate answer."""
-    cleaned_question = question.strip()
-    if not cleaned_question:
-        raise RagError("Question must not be empty.", status_code=400)
-
-    query_vector = await embed_query(cleaned_question, embeddings_client=embeddings_client)
-    chunks = await retrieve_relevant_chunks(db, query_vector, top_k=top_k)
+    chunks, messages = await _prepare_rag_context(
+        db,
+        question=question,
+        chat_history=chat_history,
+        top_k=top_k,
+        embeddings_client=embeddings_client,
+    )
 
     if not chunks:
         return RagQueryResponse(
@@ -270,11 +307,7 @@ async def answer_question(
             chunks=[],
         )
 
-    try:
-        candidates = [chat_model] if chat_model is not None else build_chat_candidates()
-    except ProviderConfigurationError as exc:
-        raise RagConfigurationError(str(exc)) from exc
-    messages = _build_messages(cleaned_question, chunks, chat_history)
+    candidates = _resolve_chat_candidates(chat_model)
     response = await _invoke_with_fallback(candidates, messages)
 
     answer = _extract_answer_text(response.content) or f"{FALLBACK_INSUFFICIENT_CONTEXT}."
@@ -285,3 +318,86 @@ async def answer_question(
         sources=sources,
         chunks=chunks,
     )
+
+
+async def stream_answer_question(
+    db: AsyncSession,
+    *,
+    question: str,
+    chat_history: Sequence[ChatMessage] = (),
+    top_k: int | None = None,
+    embeddings_client: Embeddings | None = None,
+    chat_model: BaseChatModel | None = None,
+) -> AsyncIterator[dict[str, Any]]:
+    """Stream RAG status, retrieved context, LLM tokens, and final citations as events."""
+    yield {"event": "status", "data": {"stage": "searching"}}
+    try:
+        chunks, messages = await _prepare_rag_context(
+            db,
+            question=question,
+            chat_history=chat_history,
+            top_k=top_k,
+            embeddings_client=embeddings_client,
+        )
+        if not chunks:
+            empty_payload = RagQueryResponse(
+                answer=f"{FALLBACK_INSUFFICIENT_CONTEXT}.",
+                sources=[],
+                chunks=[],
+            ).model_dump(mode="json")
+            yield {"event": "done", "data": empty_payload}
+            return
+
+        yield {
+            "event": "context",
+            "data": {"chunks": [chunk.model_dump(mode="json") for chunk in chunks]},
+        }
+        yield {"event": "status", "data": {"stage": "generating"}}
+
+        candidates = _resolve_chat_candidates(chat_model)
+        collected_parts: list[str] = []
+        last_error: Exception | None = None
+
+        for index, candidate in enumerate(candidates):
+            emitted_any = False
+            try:
+                async for chunk in candidate.astream(messages):
+                    delta = _extract_delta_text(chunk.content)
+                    if delta:
+                        emitted_any = True
+                        collected_parts.append(delta)
+                        yield {"event": "token", "data": {"delta": delta}}
+                last_error = None
+                break
+            except RagError:
+                raise
+            except Exception as exc:
+                last_error = exc
+                has_more = index < len(candidates) - 1
+                if not emitted_any and has_more and is_retryable_fallback_error(exc):
+                    logger.warning(
+                        "Streaming candidate failed (%s); falling back to next model",
+                        type(exc).__name__,
+                    )
+                    continue
+                break
+
+        if last_error is not None:
+            logger.warning("Streaming chat generation failed (%s)", type(last_error).__name__)
+            message, status_code = format_provider_error(
+                last_error,
+                operation="Chat generation",
+            )
+            yield {"event": "error", "data": {"detail": message, "status_code": status_code}}
+            return
+
+        answer = "".join(collected_parts).strip() or f"{FALLBACK_INSUFFICIENT_CONTEXT}."
+        sources = _build_cited_sources(answer, chunks)
+        final_payload = RagQueryResponse(
+            answer=answer,
+            sources=sources,
+            chunks=chunks,
+        ).model_dump(mode="json")
+        yield {"event": "done", "data": final_payload}
+    except RagError as exc:
+        yield {"event": "error", "data": {"detail": str(exc), "status_code": exc.status_code}}

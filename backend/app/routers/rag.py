@@ -2,16 +2,24 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+import json
+from collections.abc import AsyncIterator
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.rag_service import RagError, answer_question
+from app.rag_service import RagError, answer_question, stream_answer_question
 from app.schemas import RagQueryRequest, RagQueryResponse
 
 router = APIRouter(prefix="/api/rag", tags=["rag"])
+
+
+def _format_sse(event: str, data: dict[str, Any]) -> str:
+    """Serialize a named Server-Sent Event payload."""
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
 @router.post(
@@ -32,3 +40,31 @@ async def query_rag(
         )
     except RagError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+
+@router.post(
+    "/stream",
+    summary="Stream a grounded RAG answer via Server-Sent Events (SSE)",
+)
+async def stream_rag(
+    payload: RagQueryRequest,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> StreamingResponse:
+    """Stream status updates, retrieved chunks, LLM answer tokens, and cited sources."""
+
+    async def event_stream() -> AsyncIterator[str]:
+        async for item in stream_answer_question(
+            db,
+            question=payload.question,
+            chat_history=payload.chat_history,
+        ):
+            yield _format_sse(item["event"], item["data"])
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )

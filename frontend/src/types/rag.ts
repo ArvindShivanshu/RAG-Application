@@ -60,11 +60,15 @@ export interface HealthStatus {
   openai_configured: boolean;
 }
 
+export type StreamStage = "searching" | "generating";
+
 export interface UiChatEntry {
   id: string;
   role: ChatRole;
   content: string;
   sources?: CitedSource[];
   chunks?: RetrievedChunk[];
+  isStreaming?: boolean;
+  stage?: StreamStage;
   isError?: boolean;
 }

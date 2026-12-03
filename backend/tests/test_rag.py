@@ -24,6 +24,7 @@ from app.rag_service import (
     _invoke_with_fallback,
     answer_question,
     retrieve_relevant_chunks,
+    stream_answer_question,
 )
 from app.routers import rag as rag_router
 from app.schemas import ChatMessage, CitedSource, RagQueryResponse, RetrievedChunk
@@ -318,3 +319,64 @@ async def test_invoke_with_fallback_recovers_from_503() -> None:
 
     assert result.content == "Recovered answer [pgvector.md]."
     assert len(backup.recorded_messages) == 1
+
+
+async def test_stream_answer_question_emits_tokens_and_citations() -> None:
+    db = _FakeAsyncSession(_sample_rows())
+    embeddings = _FakeEmbeddings(dims=settings.openai_embedding_dimensions)
+    chat_model = _FakeChatModel(
+        reply_text="pgvector supports HNSW [pgvector.md].",
+        recorded_messages=[],
+    )
+
+    events = [
+        ev
+        async for ev in stream_answer_question(
+            db,  # type: ignore[arg-type]
+            question="Which indexes does pgvector support?",
+            embeddings_client=embeddings,
+            chat_model=chat_model,
+        )
+    ]
+
+    event_names = [ev["event"] for ev in events]
+    assert event_names == ["status", "context", "status", "token", "done"]
+    assert events[-1]["data"]["answer"] == "pgvector supports HNSW [pgvector.md]."
+    assert events[-1]["data"]["sources"][0]["filename"] == "pgvector.md"
+
+
+def test_rag_stream_endpoint_returns_sse(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_init_db() -> None:
+        return None
+
+    async def fake_close_db() -> None:
+        return None
+
+    async def fake_get_db() -> Any:
+        yield _FakeAsyncSession([])
+
+    async def fake_stream(
+        db: Any,
+        *,
+        question: str,
+        chat_history: Any = (),
+    ) -> Any:
+        yield {"event": "status", "data": {"stage": "searching"}}
+        yield {"event": "token", "data": {"delta": "Hello "}}
+        yield {"event": "token", "data": {"delta": "world"}}
+        yield {"event": "done", "data": {"answer": "Hello world", "sources": [], "chunks": []}}
+
+    monkeypatch.setattr(main, "init_db", fake_init_db)
+    monkeypatch.setattr(main, "close_db", fake_close_db)
+    monkeypatch.setattr(rag_router, "stream_answer_question", fake_stream)
+    main.app.dependency_overrides[get_db] = fake_get_db
+
+    try:
+        with TestClient(main.app) as client:
+            resp = client.post("/api/rag/stream", json={"question": "Hi?"})
+            assert resp.status_code == 200
+            assert "text/event-stream" in resp.headers["content-type"]
+            assert "event: token" in resp.text
+            assert "event: done" in resp.text
+    finally:
+        main.app.dependency_overrides.clear()

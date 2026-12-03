@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 
 import type { DocumentRecord, HealthStatus } from "../types/rag";
+import ShinyText from "./ui/ShinyText";
+import SpotlightCard from "./ui/SpotlightCard";
 
 interface DocumentSidebarProps {
   documents: DocumentRecord[];
@@ -43,34 +45,34 @@ function formatTimestamp(iso: string): string {
 function FileTypeIcon({ filename }: { filename: string }) {
   const lower = filename.toLowerCase();
   if (lower.endsWith(".md")) {
-    return <FileCode2 className="h-4 w-4 shrink-0 text-indigo-500" />;
+    return <FileCode2 className="h-4 w-4 shrink-0 text-indigo-400" />;
   }
   if (lower.endsWith(".pdf")) {
-    return <FileText className="h-4 w-4 shrink-0 text-rose-500" />;
+    return <FileText className="h-4 w-4 shrink-0 text-rose-400" />;
   }
-  return <FileText className="h-4 w-4 shrink-0 text-slate-500" />;
+  return <FileText className="h-4 w-4 shrink-0 text-sky-400" />;
 }
 
 function StatusIndicator({ status }: { status: string }) {
   if (status === "indexed") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
-        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/20 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
         Indexed
       </span>
     );
   }
   if (status === "pending" || status === "processing") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
-        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400" />
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/20 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.8)]" />
         {status === "pending" ? "Pending" : "Indexing"}
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700">
-      <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/20 bg-rose-500/10 px-2 py-0.5 text-[11px] font-medium text-rose-300">
+      <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
       Failed
     </span>
   );
@@ -123,51 +125,55 @@ export function DocumentSidebar({
   const missingKeyVar = health?.llm_provider === "openai" ? "OPENAI_API_KEY" : "GEMINI_API_KEY";
 
   return (
-    <aside className="flex w-full shrink-0 flex-col border-b border-slate-200 bg-slate-50/80 md:h-full md:w-80 md:border-r md:border-b-0 lg:w-96">
-      <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+    <aside className="relative z-10 flex w-full shrink-0 flex-col border-b border-white/10 bg-slate-950/75 backdrop-blur-xl md:h-full md:w-80 md:border-r md:border-b-0 lg:w-96">
+      <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
         <div>
-          <h1 className="text-base font-semibold tracking-tight text-slate-900">
-            RAG Knowledge Base
-          </h1>
-          <p className="text-xs text-slate-500">PostgreSQL + pgvector • {activeProvider}</p>
+          <ShinyText
+            text="RAG Knowledge Base"
+            color="#e2e8f0"
+            shineColor="#38bdf8"
+            speed={3.2}
+            className="text-base font-semibold tracking-tight"
+          />
+          <p className="mt-0.5 text-xs text-slate-400">PostgreSQL + pgvector • {activeProvider}</p>
         </div>
         <button
           type="button"
           onClick={() => void onRefresh()}
           disabled={loadingDocs}
           title="Refresh documents"
-          className="rounded-lg border border-slate-200 bg-white p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50"
+          className="rounded-lg border border-white/10 bg-white/5 p-2 text-slate-300 transition hover:bg-white/10 hover:text-white disabled:opacity-50"
         >
           <RefreshCw className={`h-4 w-4 ${loadingDocs ? "animate-spin" : ""}`} />
         </button>
       </div>
 
-      <div className="border-b border-slate-200 px-5 py-2.5 text-xs">
+      <div className="border-b border-white/10 px-5 py-2.5 text-xs">
         {health ? (
           <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-slate-600">
-              <Database className="h-3.5 w-3.5 text-slate-400" />
+            <span className="inline-flex items-center gap-1.5 text-slate-300">
+              <Database className="h-3.5 w-3.5 text-sky-400" />
               {health.database === "connected" && health.pgvector_enabled
                 ? `pgvector ${health.pgvector_version ?? "ready"}`
                 : "Database unavailable"}
             </span>
             {health.status === "ok" ? (
-              <span className="inline-flex items-center gap-1 font-medium text-emerald-700">
+              <span className="inline-flex items-center gap-1 font-medium text-emerald-400">
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 Online
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 font-medium text-amber-700">
+              <span className="inline-flex items-center gap-1 font-medium text-amber-400">
                 <AlertCircle className="h-3.5 w-3.5" />
                 Degraded
               </span>
             )}
           </div>
         ) : (
-          <span className="text-slate-400">Checking backend connection…</span>
+          <span className="text-slate-500">Checking backend connection…</span>
         )}
         {health && !aiReady && (
-          <p className="mt-1.5 rounded-md bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
+          <p className="mt-2 rounded-lg border border-amber-400/20 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
             Set <code className="font-mono font-semibold">{missingKeyVar}</code> in{" "}
             <code className="font-mono">.env</code> to embed and query documents.
           </p>
@@ -175,53 +181,61 @@ export function DocumentSidebar({
       </div>
 
       <div className="p-4">
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => fileInputRef.current?.click()}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              fileInputRef.current?.click();
-            }
-          }}
-          onDragOver={handleDragOver}
-          onDragLeave={handleDragLeave}
-          onDrop={(e) => void handleDrop(e)}
-          className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-6 text-center transition ${
+        <SpotlightCard
+          theme="dark"
+          spotlightColor="rgba(99, 102, 241, 0.24)"
+          intensity={0.95}
+          borderGlow={0.8}
+          className={`rounded-2xl border transition ${
             isDragging
-              ? "border-indigo-500 bg-indigo-50/70"
-              : "border-slate-300 bg-white hover:border-indigo-400 hover:bg-slate-50/80"
+              ? "border-indigo-400 bg-indigo-500/15"
+              : "border-white/10 bg-slate-900/70 hover:border-indigo-400/40"
           }`}
         >
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            accept=".pdf,.txt,.md"
-            onChange={(e) => void handleFileChange(e)}
-            className="hidden"
-          />
-          <div className="mb-2 rounded-full bg-indigo-50 p-2.5 text-indigo-600">
-            {uploadingFiles.length > 0 ? (
-              <Loader2 className="h-5 w-5 animate-spin" />
-            ) : (
-              <UploadCloud className="h-5 w-5" />
-            )}
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => fileInputRef.current?.click()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={(e) => void handleDrop(e)}
+            className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 px-4 py-6 text-center"
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept=".pdf,.txt,.md"
+              onChange={(e) => void handleFileChange(e)}
+              className="hidden"
+            />
+            <div className="mb-2.5 rounded-full border border-indigo-400/25 bg-indigo-500/15 p-2.5 text-indigo-300">
+              {uploadingFiles.length > 0 ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : (
+                <UploadCloud className="h-5 w-5" />
+              )}
+            </div>
+            <p className="text-sm font-medium text-slate-100">
+              {uploadingFiles.length > 0 ? "Uploading & indexing…" : "Drop files or click to upload"}
+            </p>
+            <p className="mt-1 text-xs text-slate-400">PDF, TXT, and Markdown (.md)</p>
           </div>
-          <p className="text-sm font-medium text-slate-800">
-            {uploadingFiles.length > 0 ? "Uploading & indexing…" : "Drop files or click to upload"}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">Supports PDF, TXT, and Markdown (.md)</p>
-        </div>
+        </SpotlightCard>
 
         {uploadError && (
-          <div className="mt-3 flex items-start justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+          <div className="mt-3 flex items-start justify-between gap-2 rounded-xl border border-rose-400/25 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
             <span>{uploadError}</span>
             <button
               type="button"
               onClick={onDismissError}
-              className="shrink-0 font-semibold text-rose-600 hover:text-rose-900"
+              className="shrink-0 font-semibold text-rose-300 hover:text-white"
             >
               ×
             </button>
@@ -229,49 +243,51 @@ export function DocumentSidebar({
         )}
       </div>
 
-      <div className="flex items-center justify-between px-5 pb-2 text-xs font-medium uppercase tracking-wider text-slate-400">
+      <div className="flex items-center justify-between px-5 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
         <span>Documents</span>
-        <span>{documents.length}</span>
+        <span className="rounded-full bg-white/5 px-2 py-0.5 text-slate-300">
+          {documents.length}
+        </span>
       </div>
 
       <div className="flex-1 space-y-2 overflow-y-auto px-4 pb-4">
         {uploadingFiles.map((name, idx) => (
           <div
             key={`uploading-${name}-${idx}`}
-            className="rounded-xl border border-amber-200 bg-amber-50/50 p-3 shadow-2xs"
+            className="rounded-xl border border-amber-400/25 bg-amber-500/10 p-3 backdrop-blur-sm"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
                 <FileTypeIcon filename={name} />
-                <span className="truncate text-sm font-medium text-slate-800">{name}</span>
+                <span className="truncate text-sm font-medium text-slate-100">{name}</span>
               </div>
               <StatusIndicator status="processing" />
             </div>
-            <p className="mt-1.5 text-[11px] text-amber-700">
+            <p className="mt-1.5 text-[11px] text-amber-200">
               Extracting text and generating embeddings…
             </p>
           </div>
         ))}
 
         {documents.length === 0 && uploadingFiles.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-200 bg-white/60 px-4 py-8 text-center">
-            <p className="text-xs font-medium text-slate-600">No documents uploaded yet</p>
-            <p className="mt-1 text-[11px] text-slate-400">
-              Upload a PDF, TXT, or MD file above to populate the vector store.
+          <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-4 py-8 text-center">
+            <p className="text-xs font-medium text-slate-300">No documents uploaded yet</p>
+            <p className="mt-1 text-[11px] text-slate-500">
+              Drop a PDF, TXT, or MD file above to index vectors in pgvector.
             </p>
           </div>
         ) : (
           documents.map((doc) => (
             <div
               key={doc.id}
-              className="rounded-xl border border-slate-200 bg-white p-3 shadow-2xs transition hover:border-slate-300"
+              className="rounded-xl border border-white/10 bg-white/[0.03] p-3 transition hover:border-white/20 hover:bg-white/[0.05]"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <FileTypeIcon filename={doc.filename} />
                   <span
                     title={doc.filename}
-                    className="truncate text-sm font-medium text-slate-800"
+                    className="truncate text-sm font-medium text-slate-100"
                   >
                     {doc.filename}
                   </span>
@@ -279,7 +295,7 @@ export function DocumentSidebar({
                 <StatusIndicator status={doc.status} />
               </div>
 
-              <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
+              <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400">
                 <span>
                   {formatBytes(doc.file_size_bytes)} • {doc.chunk_count} chunk
                   {doc.chunk_count === 1 ? "" : "s"}
@@ -288,7 +304,7 @@ export function DocumentSidebar({
               </div>
 
               {doc.status === "failed" && doc.error_message && (
-                <p className="mt-1.5 truncate text-[11px] text-rose-600" title={doc.error_message}>
+                <p className="mt-1.5 truncate text-[11px] text-rose-300" title={doc.error_message}>
                   {doc.error_message}
                 </p>
               )}
