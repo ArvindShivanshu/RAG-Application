@@ -11,6 +11,7 @@ import {
 } from "./api/client";
 import { ChatPanel } from "./components/ChatPanel";
 import { DocumentSidebar } from "./components/DocumentSidebar";
+import type { UploadProgressState } from "./components/UploadDropPill";
 import type {
   ChatMessage,
   ChatSession,
@@ -202,6 +203,7 @@ export function App() {
   const [activeChatId, setActiveChatId] = useState<string>(initialStateRef.current.activeChatId);
   const [allDocuments, setAllDocuments] = useState<DocumentRecord[]>([]);
   const [uploadingFiles, setUploadingFiles] = useState<string[]>([]);
+  const [uploadProgress, setUploadProgress] = useState<UploadProgressState | null>(null);
   const [deletingDocId, setDeletingDocId] = useState<string | null>(null);
   const [clearingDocs, setClearingDocs] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -211,6 +213,7 @@ export function App() {
 
   const abortRef = useRef<AbortController | null>(null);
   const dragCounterRef = useRef(0);
+  const uploadDoneTimerRef = useRef<number | null>(null);
   const uploadFilesRef = useRef<(files: FileList | File[]) => Promise<void>>(async () => {});
   const adoptedInitialDocsRef = useRef<boolean>(initialStateRef.current.hadStoredKey);
   const titleRequestsRef = useRef<Set<string>>(new Set());
@@ -369,11 +372,35 @@ export function App() {
       setUploadError(null);
     }
 
+    if (uploadDoneTimerRef.current !== null) {
+      window.clearTimeout(uploadDoneTimerRef.current);
+      uploadDoneTimerRef.current = null;
+    }
+
     const validFiles = selected.filter((file) => hasSupportedExtension(file.name));
+    let allSucceeded = validFiles.length > 0;
     for (const file of validFiles) {
       setUploadingFiles((prev) => [...prev, file.name]);
+      setUploadProgress({ filename: file.name, percent: 10, phase: "uploading" });
+      let networkPercent = 10;
+      const progressTimer = window.setInterval(() => {
+        setUploadProgress((prev) => {
+          if (!prev || prev.phase !== "uploading" || prev.filename !== file.name) return prev;
+          const next = Math.min(94, prev.percent + (prev.percent < 65 ? 5 : 2));
+          return { ...prev, percent: Math.max(networkPercent, next) };
+        });
+      }, 220);
+
       try {
-        const uploaded = await uploadDocument(file);
+        const uploaded = await uploadDocument(file, (pct) => {
+          networkPercent = Math.min(45, Math.max(10, Math.round(pct * 0.45)));
+          setUploadProgress((prev) =>
+            prev && prev.phase === "uploading" && prev.filename === file.name
+              ? { ...prev, percent: Math.max(prev.percent, networkPercent) }
+              : prev
+          );
+        });
+        window.clearInterval(progressTimer);
         setChats((prev) =>
           prev.map((chat) =>
             chat.id === targetChatId && !chat.documentIds.includes(uploaded.id)
@@ -390,8 +417,12 @@ export function App() {
           )
         );
       } catch (error) {
+        window.clearInterval(progressTimer);
+        allSucceeded = false;
+        setUploadProgress(null);
         setUploadError(`${file.name}: ${extractErrorMessage(error)}`);
       } finally {
+        window.clearInterval(progressTimer);
         setUploadingFiles((prev) => {
           const idx = prev.indexOf(file.name);
           if (idx === -1) return prev;
@@ -399,6 +430,18 @@ export function App() {
         });
         await loadDocuments();
       }
+    }
+
+    if (allSucceeded) {
+      const lastFilename = validFiles[validFiles.length - 1].name;
+      setUploadProgress({ filename: lastFilename, percent: 100, phase: "completing" });
+      uploadDoneTimerRef.current = window.setTimeout(() => {
+        setUploadProgress({ filename: lastFilename, percent: 100, phase: "uploaded" });
+        uploadDoneTimerRef.current = window.setTimeout(() => {
+          setUploadProgress(null);
+          uploadDoneTimerRef.current = null;
+        }, 1800);
+      }, 420);
     }
   };
 
@@ -863,6 +906,7 @@ export function App() {
         onResizeWidth={setSidebarWidth}
         isQuerying={isQuerying}
         uploadingFiles={uploadingFiles}
+        uploadProgress={uploadProgress}
         deletingDocId={deletingDocId}
         clearingDocs={clearingDocs}
         health={health}

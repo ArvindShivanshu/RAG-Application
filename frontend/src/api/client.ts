@@ -41,7 +41,10 @@ export async function clearDocuments(): Promise<{ deleted_count: number }> {
   return data;
 }
 
-export async function uploadDocument(file: File): Promise<DocumentRecord> {
+export async function uploadDocument(
+  file: File,
+  onProgress?: (percent: number) => void
+): Promise<DocumentRecord> {
   const formData = new FormData();
   formData.append("file", file);
 
@@ -49,6 +52,11 @@ export async function uploadDocument(file: File): Promise<DocumentRecord> {
     timeout: 300000,
     headers: {
       "Content-Type": "multipart/form-data",
+    },
+    onUploadProgress: (event) => {
+      if (!onProgress || !event.total) return;
+      const pct = Math.min(100, Math.round((event.loaded * 100) / event.total));
+      onProgress(pct);
     },
   });
   return data;
