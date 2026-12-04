@@ -11,7 +11,7 @@ from typing import Any
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
-from sqlalchemy import literal, select
+from sqlalchemy import literal, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -572,7 +572,12 @@ async def _retrieve_leading_chunks(
         .where(Document.status == DocumentStatus.INDEXED.value)
     )
     if workspace_id is not None:
-        stmt = stmt.where(Document.workspace_id == workspace_id)
+        if document_ids is not None:
+            stmt = stmt.where(
+                or_(Document.workspace_id == workspace_id, Document.workspace_id.is_(None))
+            )
+        else:
+            stmt = stmt.where(Document.workspace_id == workspace_id)
     if document_ids is not None:
         stmt = stmt.where(Document.id.in_(document_ids))
     stmt = stmt.order_by(DocumentChunk.chunk_index.asc()).limit(limit)
@@ -619,7 +624,12 @@ async def retrieve_relevant_chunks(
         .where(Document.status == DocumentStatus.INDEXED.value)
     )
     if workspace_id is not None:
-        stmt = stmt.where(Document.workspace_id == workspace_id)
+        if document_ids is not None:
+            stmt = stmt.where(
+                or_(Document.workspace_id == workspace_id, Document.workspace_id.is_(None))
+            )
+        else:
+            stmt = stmt.where(Document.workspace_id == workspace_id)
     if document_ids is not None:
         stmt = stmt.where(Document.id.in_(document_ids))
     stmt = stmt.order_by(distance_expr.asc()).limit(limit)

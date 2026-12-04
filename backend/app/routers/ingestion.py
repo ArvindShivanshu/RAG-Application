@@ -85,11 +85,16 @@ async def get_documents(
     db: Annotated[AsyncSession, Depends(get_db)],
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    include_ids: Annotated[list[uuid.UUID] | None, Query()] = None,
     x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-Id", max_length=64)] = None,
 ) -> DocumentListResponse:
     """List ingested documents ordered by upload timestamp (newest first)."""
     workspace_id = x_workspace_id.strip() if x_workspace_id and x_workspace_id.strip() else None
-    extra_kwargs: dict[str, Any] = {"workspace_id": workspace_id} if workspace_id else {}
+    extra_kwargs: dict[str, Any] = {}
+    if workspace_id:
+        extra_kwargs["workspace_id"] = workspace_id
+    if include_ids:
+        extra_kwargs["include_ids"] = include_ids
     documents, total = await list_documents(db, limit=limit, offset=offset, **extra_kwargs)
     return DocumentListResponse(
         documents=[DocumentRead.model_validate(doc) for doc in documents],

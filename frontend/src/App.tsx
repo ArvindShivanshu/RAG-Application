@@ -228,6 +228,8 @@ function loadStoredTheme(): "light" | "dark" {
   const dragCounterRef = useRef(0);
   const uploadDoneTimerRef = useRef<number | null>(null);
   const uploadFilesRef = useRef<(files: FileList | File[]) => Promise<void>>(async () => {});
+  const chatsRef = useRef<ChatSession[]>(chats);
+  chatsRef.current = chats;
   const titleRequestsRef = useRef<Set<string>>(new Set());
 
   const requestGeneratedChatTitle = useCallback(
@@ -303,7 +305,10 @@ function loadStoredTheme(): "light" | "dark" {
 
   const loadDocuments = useCallback(async () => {
     try {
-      const response = await fetchDocuments();
+      const knownIds = Array.from(
+        new Set(chatsRef.current.flatMap((chat) => chat.documentIds).filter(Boolean))
+      );
+      const response = await fetchDocuments(knownIds);
       setAllDocuments(response.documents);
     } catch (error) {
       setUploadError(extractErrorMessage(error));

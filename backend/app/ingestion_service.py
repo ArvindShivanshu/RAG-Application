@@ -29,7 +29,7 @@ from pptx.exc import PackageNotFoundError as PptxPackageNotFoundError
 from pptx.shapes.group import GroupShape
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai_provider import ProviderConfigurationError, build_embeddings, format_provider_error
@@ -912,13 +912,21 @@ async def list_documents(
     limit: int = 50,
     offset: int = 0,
     workspace_id: str | None = None,
+    include_ids: Sequence[uuid.UUID] | None = None,
 ) -> tuple[list[Document], int]:
     """Return uploaded documents ordered newest-first along with total count."""
     count_stmt = select(func.count(Document.id))
     docs_stmt = select(Document)
     if workspace_id is not None:
-        count_stmt = count_stmt.where(Document.workspace_id == workspace_id)
-        docs_stmt = docs_stmt.where(Document.workspace_id == workspace_id)
+        if include_ids:
+            scope_filter = or_(
+                Document.workspace_id == workspace_id,
+                Document.workspace_id.is_(None) & Document.id.in_(include_ids),
+            )
+        else:
+            scope_filter = Document.workspace_id == workspace_id
+        count_stmt = count_stmt.where(scope_filter)
+        docs_stmt = docs_stmt.where(scope_filter)
 
     total_result = await db.execute(count_stmt)
     total = int(total_result.scalar_one())
@@ -939,7 +947,11 @@ async def delete_document(
     doc = await db.get(Document, document_id)
     if doc is None:
         return False
-    if workspace_id is not None and doc.workspace_id != workspace_id:
+    if (
+        workspace_id is not None
+        and doc.workspace_id is not None
+        and doc.workspace_id != workspace_id
+    ):
         return False
 
     await db.execute(delete(DocumentChunk).where(DocumentChunk.document_id == document_id))

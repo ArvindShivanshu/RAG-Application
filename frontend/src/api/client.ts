@@ -45,8 +45,15 @@ export async function fetchHealth(): Promise<HealthStatus> {
   return data;
 }
 
-export async function fetchDocuments(): Promise<DocumentListResponse> {
-  const { data } = await apiClient.get<DocumentListResponse>("/ingest/documents");
+export async function fetchDocuments(includeIds: string[] = []): Promise<DocumentListResponse> {
+  const params = new URLSearchParams();
+  for (const id of includeIds) {
+    if (id) params.append("include_ids", id);
+  }
+  const query = params.toString();
+  const { data } = await apiClient.get<DocumentListResponse>(
+    query ? `/ingest/documents?${query}` : "/ingest/documents"
+  );
   return data;
 }
 
