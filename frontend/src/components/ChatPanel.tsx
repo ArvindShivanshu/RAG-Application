@@ -539,19 +539,21 @@ export function ChatPanel({
 
               <div className="mt-5 w-full sm:mt-6">{renderComposer(true)}</div>
 
-              <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-                {SUGGESTION_CHIPS.map((chip) => (
-                  <SpotlightCard
-                    key={chip.label}
-                    onClick={() => void onSendQuestion(chip.prompt)}
-                    disabled={isQuerying}
-                    className="inline-flex items-center gap-1.5 rounded-[var(--rb-r-md)] border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950 disabled:opacity-50 dark:border-white/[0.08] dark:bg-[#111113] dark:text-zinc-300 dark:hover:border-white/20 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
-                  >
-                    <FileText className="h-3 w-3 text-zinc-400 dark:text-zinc-500" />
-                    <span>{chip.label}</span>
-                  </SpotlightCard>
-                ))}
-              </div>
+              {indexedDocCount > 0 && (
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                  {SUGGESTION_CHIPS.map((chip) => (
+                    <SpotlightCard
+                      key={chip.label}
+                      onClick={() => void onSendQuestion(chip.prompt)}
+                      disabled={isQuerying}
+                      className="inline-flex items-center gap-1.5 rounded-[var(--rb-r-md)] border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950 disabled:opacity-50 dark:border-white/[0.08] dark:bg-[#111113] dark:text-zinc-300 dark:hover:border-white/20 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+                    >
+                      <FileText className="h-3 w-3 text-zinc-400 dark:text-zinc-500" />
+                      <span>{chip.label}</span>
+                    </SpotlightCard>
+                  ))}
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-5 pb-6">
