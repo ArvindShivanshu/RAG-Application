@@ -56,12 +56,11 @@ function extractFollowUpQuestion(content: string): {
 } {
   const trimmed = content.trim();
   if (!trimmed) return { body: content, followUp: null };
-  if (trimmed.toLowerCase().includes("i don't have enough information in the uploaded documents")) {
-    return {
-      body: "I don't have enough information in the uploaded documents.",
-      followUp: null,
-    };
-  }
+  const isUnanswered =
+    trimmed.toLowerCase().includes("i don't have enough information in the uploaded documents") ||
+    /^(?:i\s+(?:don't|do\s+not|couldn't|could\s+not|can't|cannot)\s+(?:have|find|share|disclose|access|answer|reveal))/i.test(
+      trimmed
+    );
   const lines = trimmed.split("\n");
   let lastNonEmptyIdx = -1;
   for (let i = lines.length - 1; i >= 0; i -= 1) {
@@ -83,8 +82,11 @@ function extractFollowUpQuestion(content: string): {
   if (!/^would you like to know\b/i.test(cleanedLast)) {
     return { body: trimmed, followUp: null };
   }
-  const normalized = cleanedLast.endsWith("?") ? cleanedLast : `${cleanedLast}?`;
   const body = lines.slice(0, lastNonEmptyIdx).join("\n").trim();
+  if (isUnanswered) {
+    return { body: body || trimmed, followUp: null };
+  }
+  const normalized = cleanedLast.endsWith("?") ? cleanedLast : `${cleanedLast}?`;
   return { body: body || trimmed, followUp: normalized };
 }
 
