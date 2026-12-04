@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 import {
   AlertCircle,
-  CheckCircle2,
   ClipboardPaste,
   FileCode2,
   FileSpreadsheet,
@@ -12,6 +11,7 @@ import {
   RefreshCw,
   SquarePen,
   Trash2,
+  X,
 } from "lucide-react";
 
 import type { ChatSession, DocumentRecord, HealthStatus } from "../types/rag";
@@ -20,6 +20,8 @@ interface DocumentSidebarProps {
   documents: DocumentRecord[];
   chats: ChatSession[];
   activeChatId: string;
+  mobileOpen: boolean;
+  onCloseMobile: () => void;
   isQuerying: boolean;
   uploadingFiles: string[];
   loadingDocs: boolean;
@@ -90,6 +92,8 @@ export function DocumentSidebar({
   documents,
   chats,
   activeChatId,
+  mobileOpen,
+  onCloseMobile,
   isQuerying,
   uploadingFiles,
   loadingDocs,
@@ -149,73 +153,101 @@ export function DocumentSidebar({
   );
 
   return (
-    <aside className="flex max-h-[45vh] w-full shrink-0 flex-col border-b border-zinc-200 bg-zinc-50 md:h-full md:max-h-none md:w-72 md:border-r md:border-b-0 lg:w-80 dark:border-white/[0.08] dark:bg-[#0a0a0c]">
-      <div className="flex h-14 shrink-0 items-center justify-between border-b border-zinc-200 px-4 dark:border-white/[0.08]">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--rb-r-sm)] bg-zinc-950 text-xs font-semibold text-white dark:bg-white dark:text-zinc-950">
-            R
+    <>
+      <div
+        aria-hidden="true"
+        onClick={onCloseMobile}
+        className={`fixed inset-0 z-30 bg-zinc-950/45 backdrop-blur-[1px] transition-opacity duration-200 md:hidden ${
+          mobileOpen ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"
+        }`}
+      />
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 flex h-dvh w-[min(86vw,320px)] max-w-full shrink-0 flex-col border-r border-zinc-200 bg-zinc-50 pb-[env(safe-area-inset-bottom)] shadow-xl transition-transform duration-200 ease-out md:static md:z-auto md:h-full md:w-72 md:translate-x-0 md:pb-0 md:shadow-none lg:w-80 dark:border-white/[0.08] dark:bg-[#0a0a0c] ${
+          mobileOpen
+            ? "pointer-events-auto translate-x-0"
+            : "pointer-events-none -translate-x-full md:pointer-events-auto"
+        }`}
+      >
+        <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-zinc-200 px-3.5 sm:px-4 dark:border-white/[0.08]">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--rb-r-sm)] bg-zinc-950 text-xs font-semibold text-white dark:bg-white dark:text-zinc-950">
+              R
+            </div>
+            <div className="min-w-0">
+              <h1 className="truncate text-sm font-medium tracking-tight text-zinc-950 dark:text-zinc-100">
+                Knowledge Base
+              </h1>
+              <p className="flex items-center gap-1.5 truncate text-[11px] text-zinc-500">
+                <span className="md:hidden">Assistant</span>
+                <span className="hidden truncate md:inline">Document assistant</span>
+                {health?.status === "ok" && health.database === "connected" && aiReady && (
+                  <span className="inline-flex shrink-0 items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                    <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    Online
+                  </span>
+                )}
+              </p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <h1 className="truncate text-sm font-medium tracking-tight text-zinc-950 dark:text-zinc-100">
-              Knowledge Base
-            </h1>
-            <p className="truncate text-[11px] text-zinc-500">
-              Document assistant
-            </p>
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+            <button
+              type="button"
+              onClick={onNewChat}
+              disabled={isQuerying}
+              title="New chat"
+              aria-label="New chat"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-50 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-400 dark:hover:bg-white/[0.08] dark:hover:text-zinc-100"
+            >
+              <SquarePen className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void onRefresh()}
+              disabled={loadingDocs || clearingDocs}
+              title="Refresh documents"
+              aria-label="Refresh documents"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-50 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-400 dark:hover:bg-white/[0.08] dark:hover:text-zinc-100"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loadingDocs ? "animate-spin" : ""}`} />
+            </button>
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              title="Close sidebar"
+              aria-label="Close sidebar"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 md:hidden dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-400 dark:hover:bg-white/[0.08] dark:hover:text-zinc-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
         </div>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onNewChat}
-            disabled={isQuerying}
-            title="New chat"
-            aria-label="New chat"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-50 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-400 dark:hover:bg-white/[0.08] dark:hover:text-zinc-100"
-          >
-            <SquarePen className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => void onRefresh()}
-            disabled={loadingDocs || clearingDocs}
-            title="Refresh documents"
-            aria-label="Refresh documents"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-50 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-400 dark:hover:bg-white/[0.08] dark:hover:text-zinc-100"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loadingDocs ? "animate-spin" : ""}`} />
-          </button>
-        </div>
-      </div>
 
-      <div className="shrink-0 border-b border-zinc-200 px-4 py-2 text-[11px] dark:border-white/[0.08]">
-        {health ? (
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
-              <FileText className="h-3 w-3 text-zinc-400 dark:text-zinc-500" />
-              {health.database === "connected" ? "Vector store connected" : "Service unavailable"}
-            </span>
-            {health.status === "ok" ? (
-              <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
-                <CheckCircle2 className="h-3 w-3" />
-                Online
-              </span>
+        {(!health || health.status !== "ok" || health.database !== "connected" || !aiReady) && (
+          <div className="shrink-0 space-y-2 border-b border-zinc-200 px-4 py-2 text-[11px] dark:border-white/[0.08]">
+            {!health ? (
+              <span className="block text-zinc-500">Connecting…</span>
             ) : (
-              <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400">
-                <AlertCircle className="h-3 w-3" />
-                Limited
-              </span>
+              <>
+                {(health.status !== "ok" || health.database !== "connected") && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
+                      <AlertCircle className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                      {health.database === "connected" ? "Assistant limited" : "Service unavailable"}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400">
+                      Limited
+                    </span>
+                  </div>
+                )}
+                {!aiReady && (
+                  <p className="rounded-[var(--rb-r-sm)] border border-amber-300/70 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
+                    Assistant key not configured (<code className="font-mono">{missingKeyVar}</code>).
+                  </p>
+                )}
+              </>
             )}
           </div>
-        ) : (
-          <span className="text-zinc-500">Connecting…</span>
         )}
-        {health && !aiReady && (
-          <p className="mt-2 rounded-[var(--rb-r-sm)] border border-amber-300/70 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
-            Assistant key not configured (<code className="font-mono">{missingKeyVar}</code>).
-          </p>
-        )}
-      </div>
 
       <div className="shrink-0 p-3">
         <div
@@ -413,7 +445,7 @@ export function DocumentSidebar({
               New chat
             </button>
           </div>
-          <div className="max-h-[376px] space-y-1 overflow-y-auto pr-0.5">
+          <div className="max-h-[min(44vh,376px)] space-y-1 overflow-y-auto pr-0.5 md:max-h-[376px]">
             {visibleChats.map((chat) => {
               const isActive = chat.id === activeChatId;
               return (
@@ -443,7 +475,7 @@ export function DocumentSidebar({
                     }}
                     title={`Delete chat: ${chat.title}`}
                     aria-label={`Delete chat: ${chat.title}`}
-                    className="pointer-events-none shrink-0 rounded-[var(--rb-r-xs)] p-1 text-zinc-400 opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus:pointer-events-auto focus:opacity-100 hover:bg-zinc-200/70 hover:text-rose-600 disabled:pointer-events-none disabled:opacity-0 dark:text-zinc-500 dark:hover:bg-white/[0.08] dark:hover:text-rose-300"
+                    className="pointer-events-none shrink-0 rounded-[var(--rb-r-xs)] p-1 text-zinc-400 opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus:pointer-events-auto focus:opacity-100 hover:bg-zinc-200/70 hover:text-rose-600 disabled:pointer-events-none disabled:opacity-0 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-70 [@media(hover:none)]:disabled:opacity-0 dark:text-zinc-500 dark:hover:bg-white/[0.08] dark:hover:text-rose-300"
                   >
                     <Trash2 className="h-3 w-3" />
                   </button>
@@ -453,6 +485,7 @@ export function DocumentSidebar({
           </div>
         </div>
       )}
-    </aside>
+      </aside>
+    </>
   );
 }

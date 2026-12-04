@@ -177,6 +177,7 @@ export function App() {
   }
 
   const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [chats, setChats] = useState<ChatSession[]>(initialStateRef.current.chats);
   const [activeChatId, setActiveChatId] = useState<string>(initialStateRef.current.activeChatId);
   const [allDocuments, setAllDocuments] = useState<DocumentRecord[]>([]);
@@ -218,6 +219,17 @@ export function App() {
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
   }, [theme]);
+
+  useEffect(() => {
+    if (!isMobileSidebarOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsMobileSidebarOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isMobileSidebarOpen]);
 
   useEffect(() => {
     try {
@@ -796,9 +808,13 @@ export function App() {
   };
 
   const indexedDocCount = activeDocuments.filter((doc) => doc.status === "indexed").length;
+  const aiConfigured = health ? (health.ai_configured ?? health.openai_configured) : true;
+  const hasSidebarAlert = Boolean(
+    uploadError || (health && (health.status !== "ok" || health.database !== "connected" || !aiConfigured))
+  );
 
   return (
-    <div className="relative flex h-dvh w-full flex-col overflow-hidden bg-white text-zinc-950 md:flex-row dark:bg-[#09090b] dark:text-zinc-100">
+    <div className="relative flex h-dvh w-full overflow-hidden bg-white text-zinc-950 dark:bg-[#09090b] dark:text-zinc-100">
       {isDraggingWindowFile && (
         <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center bg-white/85 p-6 backdrop-blur-[2px] dark:bg-[#09090b]/85">
           <div className="rounded-[var(--rb-r-xl)] border border-dashed border-zinc-400 bg-zinc-50 px-8 py-6 text-center dark:border-white/25 dark:bg-[#111113]">
@@ -815,6 +831,8 @@ export function App() {
         documents={activeDocuments}
         chats={chats}
         activeChatId={activeChat.id}
+        mobileOpen={isMobileSidebarOpen}
+        onCloseMobile={() => setIsMobileSidebarOpen(false)}
         isQuerying={isQuerying}
         uploadingFiles={uploadingFiles}
         loadingDocs={loadingDocs}
@@ -828,8 +846,14 @@ export function App() {
         onWindowDragReset={resetWindowDrag}
         onDeleteDocument={handleDeleteDocument}
         onClearDocuments={handleClearDocuments}
-        onNewChat={handleNewChat}
-        onSelectChat={handleSelectChat}
+        onNewChat={() => {
+          handleNewChat();
+          setIsMobileSidebarOpen(false);
+        }}
+        onSelectChat={(chatId) => {
+          handleSelectChat(chatId);
+          setIsMobileSidebarOpen(false);
+        }}
         onDeleteChat={(chatId) => void handleDeleteChat(chatId)}
         onRefresh={async () => {
           await Promise.all([loadDocuments(), loadHealth()]);
@@ -839,8 +863,11 @@ export function App() {
         messages={activeChat.messages}
         isQuerying={isQuerying}
         indexedDocCount={indexedDocCount}
+        sidebarDocCount={activeDocuments.length}
+        hasSidebarAlert={hasSidebarAlert}
         theme={theme}
         onToggleTheme={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+        onOpenSidebar={() => setIsMobileSidebarOpen(true)}
         onSendQuestion={handleSendQuestion}
         onStopStreaming={handleStopStreaming}
         onNewChat={handleNewChat}

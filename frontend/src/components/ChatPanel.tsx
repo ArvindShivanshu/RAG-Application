@@ -7,6 +7,8 @@ import {
   FileText,
   Loader2,
   Moon,
+  PanelLeft,
+  Plus,
   Search,
   Square,
   SquarePen,
@@ -23,8 +25,11 @@ interface ChatPanelProps {
   messages: UiChatEntry[];
   isQuerying: boolean;
   indexedDocCount: number;
+  sidebarDocCount?: number;
+  hasSidebarAlert?: boolean;
   theme: "light" | "dark";
   onToggleTheme: () => void;
+  onOpenSidebar?: () => void;
   onSendQuestion: (question: string) => Promise<void>;
   onStopStreaming: () => void;
   onNewChat: () => void;
@@ -96,8 +101,11 @@ export function ChatPanel({
   messages,
   isQuerying,
   indexedDocCount,
+  sidebarDocCount = 0,
+  hasSidebarAlert = false,
   theme,
   onToggleTheme,
+  onOpenSidebar,
   onSendQuestion,
   onStopStreaming,
   onNewChat,
@@ -155,7 +163,7 @@ export function ChatPanel({
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder="Ask anything about your documents…"
-          className="max-h-36 min-h-[36px] flex-1 resize-none bg-transparent py-1 text-sm text-zinc-950 placeholder:text-zinc-400 focus:outline-none dark:text-zinc-100 dark:placeholder:text-zinc-500"
+          className="max-h-36 min-h-[36px] flex-1 resize-none bg-transparent py-1 text-base text-zinc-950 placeholder:text-zinc-400 focus:outline-none sm:text-sm dark:text-zinc-100 dark:placeholder:text-zinc-500"
         />
 
         {input.length > 0 && !isQuerying && (
@@ -207,43 +215,71 @@ export function ChatPanel({
   );
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#09090b]">
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-zinc-200 bg-white px-6 dark:border-white/[0.08] dark:bg-[#09090b]">
-        <div className="flex items-center gap-3">
-          <h2 className="text-sm font-medium text-zinc-950 dark:text-zinc-100">Document Q&amp;A</h2>
-          <span className="text-xs text-zinc-500">
-            {indexedDocCount} document{indexedDocCount === 1 ? "" : "s"}
-          </span>
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-[#09090b]">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-zinc-200 bg-white px-3 sm:px-6 dark:border-white/[0.08] dark:bg-[#09090b]">
+        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+          {onOpenSidebar && (
+            <button
+              type="button"
+              onClick={onOpenSidebar}
+              aria-label="Open sources and chat history sidebar"
+              title="Sources & chat history"
+              className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 md:hidden dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
+            >
+              <PanelLeft className="h-4 w-4" />
+              {hasSidebarAlert && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-[#09090b]"
+                />
+              )}
+            </button>
+          )}
+          <div className="flex min-w-0 items-baseline gap-2 sm:gap-3">
+            <h2 className="truncate text-sm font-medium text-zinc-950 dark:text-zinc-100">
+              Document Q&amp;A
+            </h2>
+            <span className="shrink-0 text-[11px] text-zinc-500 sm:text-xs">
+              {indexedDocCount}{" "}
+              <span className="sm:hidden">{indexedDocCount === 1 ? "doc" : "docs"}</span>
+              <span className="hidden sm:inline">
+                document{indexedDocCount === 1 ? "" : "s"}
+              </span>
+            </span>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {(messages.length > 0 || indexedDocCount > 0) && (
             <button
               type="button"
               onClick={onNewChat}
               disabled={isQuerying}
-              className="inline-flex h-8 items-center gap-1.5 rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-50 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
+              title="New chat"
+              aria-label="New chat"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white px-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-50 sm:px-2.5 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
             >
               <SquarePen className="h-3.5 w-3.5" />
-              New chat
+              <span className="hidden sm:inline">New chat</span>
             </button>
           )}
           <button
             type="button"
             onClick={onToggleTheme}
             aria-label={theme === "light" ? "Switch to dark theme" : "Switch to light theme"}
+            title={theme === "light" ? "Dark theme" : "Light theme"}
             aria-pressed={theme === "dark"}
-            className="inline-flex h-8 items-center gap-1.5 rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
+            className="inline-flex h-8 items-center gap-1.5 rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white px-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 sm:px-2.5 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
           >
             {theme === "light" ? (
               <>
                 <Moon className="h-3.5 w-3.5" />
-                <span>Dark</span>
+                <span className="hidden sm:inline">Dark</span>
               </>
             ) : (
               <>
                 <Sun className="h-3.5 w-3.5" />
-                <span>Light</span>
+                <span className="hidden sm:inline">Light</span>
               </>
             )}
           </button>
@@ -252,21 +288,32 @@ export function ChatPanel({
 
       <div
         ref={scrollContainerRef}
-        className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-8"
+        className="min-h-0 flex-1 overflow-y-auto px-3.5 py-4 sm:px-8 sm:py-5"
       >
         <div className="mx-auto flex min-h-full max-w-3xl flex-col">
           {messages.length === 0 ? (
-            <div className="flex flex-1 flex-col items-center justify-center py-8 text-center">
-              <h3 className="text-xl font-medium tracking-tight text-zinc-950 dark:text-zinc-100">
+            <div className="flex flex-1 flex-col items-center justify-center py-6 text-center sm:py-8">
+              <h3 className="text-lg font-medium tracking-tight text-zinc-950 sm:text-xl dark:text-zinc-100">
                 Ask your knowledge base
               </h3>
-              <p className="mt-1.5 max-w-md text-xs text-zinc-500">
+              <p className="mt-1.5 max-w-md text-xs leading-relaxed text-zinc-500">
                 {indexedDocCount > 0
                   ? "Ask a question directly below, or start with a quick prompt."
-                  : "Upload a PDF, Word, PowerPoint, Excel, CSV, TXT, or Markdown file in the sidebar to begin."}
+                  : "Upload a PDF, Word, PowerPoint, Excel, CSV, TXT, or Markdown file to begin."}
               </p>
 
-              <div className="mt-6 w-full">{renderComposer(true)}</div>
+              {onOpenSidebar && indexedDocCount === 0 && (
+                <button
+                  type="button"
+                  onClick={onOpenSidebar}
+                  className="mt-3.5 inline-flex items-center gap-1.5 rounded-[var(--rb-r-md)] border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-800 transition hover:bg-zinc-100 md:hidden dark:border-white/[0.10] dark:bg-white/[0.04] dark:text-zinc-200 dark:hover:bg-white/[0.08]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {sidebarDocCount > 0 ? "Sources & chat history" : "Add documents"}
+                </button>
+              )}
+
+              <div className="mt-5 w-full sm:mt-6">{renderComposer(true)}</div>
 
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                 {SUGGESTION_CHIPS.map((chip) => (
@@ -297,15 +344,15 @@ export function ChatPanel({
                     className={`flex ${entry.role === "user" ? "justify-end" : "justify-start"}`}
                   >
                     {entry.role === "user" ? (
-                      <div className="max-w-[78%] rounded-[var(--rb-r-lg)] border border-zinc-200 bg-zinc-100 px-3.5 py-2 text-sm leading-relaxed text-zinc-900 dark:border-white/[0.08] dark:bg-[#141417] dark:text-zinc-100">
-                        <p className="whitespace-pre-wrap">{entry.content}</p>
+                      <div className="max-w-[88%] rounded-[var(--rb-r-lg)] border border-zinc-200 bg-zinc-100 px-3.5 py-2 text-sm leading-relaxed text-zinc-900 sm:max-w-[78%] dark:border-white/[0.08] dark:bg-[#141417] dark:text-zinc-100">
+                        <p className="whitespace-pre-wrap break-words">{entry.content}</p>
                       </div>
                     ) : entry.isError ? (
-                      <div className="max-w-[85%] rounded-[var(--rb-r-lg)] border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-800 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-200">
-                        <p>{entry.content}</p>
+                      <div className="max-w-[92%] rounded-[var(--rb-r-lg)] border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-800 sm:max-w-[85%] dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-200">
+                        <p className="break-words">{entry.content}</p>
                       </div>
                     ) : (
-                      <div className="group w-full">
+                      <div className="group min-w-0 w-full">
                         {entry.isStreaming && entry.content.length === 0 ? (
                           <div className="flex items-center gap-2 py-1 text-xs text-zinc-500 dark:text-zinc-400">
                             <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-500 dark:text-zinc-400" />
@@ -328,7 +375,7 @@ export function ChatPanel({
                                 className={`mt-2 flex items-center justify-start transition-opacity duration-150 ${
                                   copiedId === entry.id
                                     ? "opacity-100"
-                                    : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+                                    : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-70"
                                 }`}
                               >
                                 <button
@@ -381,7 +428,7 @@ export function ChatPanel({
       </div>
 
       {messages.length > 0 && (
-        <div className="shrink-0 border-t border-zinc-200 bg-white px-4 py-3.5 sm:px-8 dark:border-white/[0.08] dark:bg-[#09090b]">
+        <div className="shrink-0 border-t border-zinc-200 bg-white px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-8 sm:py-3.5 dark:border-white/[0.08] dark:bg-[#09090b]">
           {renderComposer()}
         </div>
       )}
