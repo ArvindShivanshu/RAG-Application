@@ -2,34 +2,35 @@
 
 A production-ready, Dockerized Retrieval-Augmented Generation (RAG) chatbot and knowledge-base assistant built with **React + TypeScript + Tailwind CSS**, **FastAPI**, **LangChain**, **pypdf**, **SQLAlchemy 2.0 (async)**, and **PostgreSQL 16 + pgvector**.
 
-Upload **PDF, Word (`.docx`), PowerPoint (`.pptx`), Excel (`.xlsx`), CSV/TSV, HTML, JSON, YAML, XML, TXT, or Markdown** files, scope conversations per chat using pinned documents, stream strictly grounded answers with inline source citations, render tables and KaTeX formulas cleanly, and integrate the backend directly into business workflows via REST or Server-Sent Events (SSE).
+Upload **PDF, Word (`.docx`), PowerPoint (`.pptx`), Excel (`.xlsx`), CSV/TSV, HTML, JSON, YAML, XML, TXT, or Markdown** files, scope conversations per chat using pinned documents, attach or paste **images** directly into the chat composer, stream strictly grounded answers with inline source citations and **interactive Generative UI widgets** (diagrams, simulators/calculators, charts, timelines, checklists, and module cards), and evaluate the pipeline with a built-in **RAG evaluation harness**.
 
 ---
 
 ## Visual Walkthrough & User Guide
 
-### Part 1: Document Ingestion & Session Scoping
+### Part 1: Morphing Upload Pill, Resizable Sidebar & Multimodal Chat
 
-![Workspace walkthrough showing upload dropzone, clipboard paste button, and chat-scoped pinned sources](./docs/images/01-upload-and-ask.png)
+![Workspace walkthrough showing the Knowledge Base hero header, morphing upload pill, and image-enabled chat composer](./docs/images/01-upload-and-ask.png)
 
-1. **Drop, upload, or paste clipboard text as a source** — Click **`+`** or drag-and-drop supported files (`.pdf`, `.docx`, `.pptx`, `.xlsx`, `.csv`, `.tsv`, `.txt`, `.md`, `.markdown`, `.rst`, `.html`, `.htm`, `.json`, `.xml`, `.yaml`, `.yml`, `.log`, up to `25 MB` each), or click the clipboard button next to **`+`** to turn copied text or files into an indexed knowledge source.
-2. **Scope searches via `Pinned sources`** — Each chat tracks its own `document_ids`. Retrieval and Q&A look only at the sources currently pinned to that thread (remove individual files or click **Clear** for a clean slate).
+1. **Drop, upload, or paste sources** — Drag-and-drop or click the morphing **`Drop file to upload`** pill (supports `.pdf`, `.docx`, `.pptx`, `.xlsx`, `.csv`, `.tsv`, `.txt`, `.md`, `.markdown`, `.rst`, `.html`, `.htm`, `.json`, `.xml`, `.yaml`, `.yml`, `.log`, up to `25 MB` each), or click the clipboard button to turn copied text or files into an indexed source.
+2. **Attach or paste images in chat** — Click **`Image`** or paste (`Cmd/Ctrl+V`) up to 4 images (`PNG`, `JPG`, `WEBP`, `GIF`) directly into the chat composer to analyze screenshots or diagrams alongside your pinned documents.
+3. **Resizable `Knowledge Base` sidebar & chat-scoped `Pinned sources`** — Drag the sidebar divider to resize, search sources or chats, collapse the sidebar, and scope each chat's retrieval via its pinned `document_ids`.
 
 ---
 
-### Part 2: Grounded Citations, Interactive Follow-ups & Saved History
+### Part 2: Interactive Generative UI Widgets, Citations & Follow-ups
 
-![Chat walkthrough showing inline citations, clickable follow-up prompts, and saved auto-titled history](./docs/images/02-table-citations-followup.png)
+![Chat walkthrough showing interactive architecture diagram, domain-themed disruption simulator, and clickable follow-up prompts](./docs/images/02-generative-widgets.png)
 
-3. **Inline source attribution (`[filename]`)** — Answers cite exact document filenames beside the facts they support. When the pinned files do not contain sufficient evidence, the assistant refuses to guess and replies with `"I don't have enough information in the uploaded documents."`.
-4. **Clickable suggested follow-ups (`↳ Would you like to know ...?`)** — Each answer ends with a clickable follow-up card derived from retrieved context—click it directly to ask the next question without retyping.
-5. **Auto-titled persistent `Chat history`** — Conversations automatically receive concise topic titles and save locally (`localStorage`) together with each session's pinned documents.
+4. **Interactive Generative UI widgets** — When answering architecture, roadmap, metric, or simulation questions, the assistant emits structured blocks (`diagram`, `calculator`, `chart`, `timeline`, `checklist`, `cards`) rendered as native light/dark interactive React components with domain-matched accent colors.
+5. **Inline source attribution (`[filename]`) & natural out-of-scope handling** — Grounded answers cite exact filenames beside supported facts; unrelated, credential, or conversational queries receive natural, context-aware responses without hallucinated citations.
+6. **Clickable suggested follow-ups (`↳ Would you like to know ...?`) & auto-titled history** — Click any follow-up pill to continue the thread, with sessions and pinned documents saved in `localStorage`.
 
-### Dark Mode & Multi-Document Cross-Referencing
+### Part 3: Dark Mode, Roadmaps & Checklists
 
-![Dark theme view synthesizing facts across multiple pinned documents](./docs/images/03-dark-mode-chat.png)
+![Dark theme view rendering a 12-week Gantt timeline and interactive launch checklist](./docs/images/03-dark-mode-chat.png)
 
-When multiple documents are pinned to a session, pgvector searches across all active sources simultaneously and attributes facts accurately across documents.
+All charts, timelines, checklists, diagrams, and citation pills adapt seamlessly between Light and Dark themes and mobile/desktop viewports.
 
 ---
 
@@ -186,20 +187,24 @@ All settings are loaded from `.env` via `backend/app/config.py`:
 │   │   ├── ai_provider.py       # Gemini / OpenAI client factories, fallback & error sanitization
 │   │   ├── config.py            # Typed Pydantic settings
 │   │   ├── database.py          # Async SQLAlchemy engine, pgvector extension & schema setup
+│   │   ├── eval_harness.py      # Offline & live RAG evaluation and regression CLI harness
 │   │   ├── models.py            # Document & DocumentChunk (Vector(1536)) ORM models
-│   │   ├── schemas.py           # Pydantic request/response schemas
+│   │   ├── schemas.py           # Pydantic request/response & ImageAttachment schemas
 │   │   ├── ingestion_service.py # Multi-format extraction (PDF/Office/CSV/HTML/text), chunking & TPM retry
-│   │   ├── rag_service.py       # Query rewriting, pgvector retrieval, strict prompting & streaming
+│   │   ├── rag_service.py       # Query rewriting, pgvector retrieval, multimodal prompting & streaming
 │   │   ├── openai_errors.py     # Shared error formatting helpers
 │   │   ├── routers/
 │   │   │   ├── __init__.py
 │   │   │   ├── ingestion.py     # Upload, list, and delete document endpoints
 │   │   │   └── rag.py           # Query, SSE stream, and chat title endpoints
 │   │   └── main.py              # FastAPI app, CORS, lifecycle hooks & health routes
+│   ├── evals/
+│   │   └── cases.json           # Evaluation suite (retrieval, citations, widgets, refusals)
 │   └── tests/
 │       ├── test_ai_provider.py
 │       ├── test_config.py
 │       ├── test_database.py
+│       ├── test_eval_harness.py
 │       ├── test_ingestion.py
 │       ├── test_main.py
 │       └── test_rag.py
@@ -211,11 +216,14 @@ All settings are loaded from `.env` via `backend/app/config.py`:
     ├── tsconfig.json
     ├── vite.config.ts           # Proxies /api to FastAPI (300s timeout for large PDF ingestion)
     └── src/
-        ├── api/client.ts        # Axios + SSE streaming API client
+        ├── api/client.ts        # Axios + upload progress + SSE streaming API client
         ├── components/
-        │   ├── ChatPanel.tsx        # Composer, SSE stream display, copy & follow-up actions
-        │   ├── DocumentSidebar.tsx  # Upload dropzone, clipboard paste, pinned sources & history
-        │   └── FormattedAnswer.tsx  # Markdown tables, citation badges, code blocks & KaTeX math
+        │   ├── ChatPanel.tsx          # Composer, image attach/paste, SSE stream & follow-ups
+        │   ├── CitationPill.tsx       # Inline source hover/popover attribution pills
+        │   ├── DocumentSidebar.tsx    # Resizable sidebar, search, pinned sources & history
+        │   ├── FormattedAnswer.tsx    # Markdown tables, widgets, code blocks & KaTeX math
+        │   ├── GenerativeWidgets.tsx  # Interactive diagram, calculator, chart, timeline, checklist, cards
+        │   └── UploadDropPill.tsx     # Morphing upload progress & completion pill
         ├── types/rag.ts
         ├── index.css
         ├── App.tsx
@@ -224,12 +232,15 @@ All settings are loaded from `.env` via `backend/app/config.py`:
 
 ---
 
-## Local Checks
+## Local Checks & RAG Evaluation Harness
 
 ```bash
 # Backend unit & API tests + lint
-.venv/bin/pytest -v
-.venv/bin/ruff check .
+cd backend && ../.venv/bin/pytest -q && ../.venv/bin/ruff check .
+
+# RAG evaluation harness (offline deterministic suite or live DB/LLM)
+cd backend && ../.venv/bin/python -m app.eval_harness --mode offline
+cd backend && ../.venv/bin/python -m app.eval_harness --mode live --json-out eval_report.json
 
 # Frontend TypeScript & Vite production build
 cd frontend && npm run build
