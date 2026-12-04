@@ -8,25 +8,22 @@ Upload **PDF, TXT, or Markdown** files, scope conversations per chat using pinne
 
 ## Visual Walkthrough & User Guide
 
-### Part 1: Upload Documents & Start Asking
+### Part 1: Document Ingestion & Session Scoping
 
-![Workspace walkthrough showing upload, pinned sources, prompt composer, and controls](./docs/images/01-upload-and-ask.png)
+![Workspace walkthrough showing upload dropzone, clipboard paste button, and chat-scoped pinned sources](./docs/images/01-upload-and-ask.png)
 
-1. **Upload, drop, or paste sources (`Add documents`)** — Click **`+`** to choose `.pdf`, `.txt`, or `.md` files (up to `25 MB` by default), drag-and-drop files anywhere into the window, or click the clipboard paste button to turn copied text or files into an indexed source.
-2. **Inspect & manage active files (`Pinned sources`)** — Each chat tracks its own pinned `document_ids` alongside file size, indexed section count, and upload timestamp. Remove individual files with the trash icon or click **Clear** to reset active sources.
-3. **Ask a question or pick a quick starter** — Type a question and press `Enter` (`Shift+Enter` for a new line), or click a quick prompt chip (**Summarize key points**, **Extract data & sources**, **Explain core findings**). Use the **Stop** button to halt a stream anytime.
-4. **Manage sessions & theme (`New chat` / `Dark`)** — Open a clean chat thread with **New chat** or switch between crisp **Light** and **Dark** themes from the top header.
+1. **Drop, upload, or paste clipboard text as a source** — Click **`+`** or drag-and-drop `.pdf`, `.txt`, or `.md` files (up to `25 MB` each), or click the clipboard button next to **`+`** to turn copied text or files into an indexed knowledge source.
+2. **Scope searches via `Pinned sources`** — Each chat tracks its own `document_ids`. Retrieval and Q&A look only at the sources currently pinned to that thread (remove individual files or click **Clear** for a clean slate).
 
 ---
 
-### Part 2: Grounded Answers, Tables, Citations & Follow-ups
+### Part 2: Grounded Citations, Interactive Follow-ups & Saved History
 
-![Chat walkthrough showing Markdown tables, citation badges, copy button, suggested follow-ups, and saved history](./docs/images/02-table-citations-followup.png)
+![Chat walkthrough showing inline citations, clickable follow-up prompts, and saved auto-titled history](./docs/images/02-table-citations-followup.png)
 
-5. **Structured tables, lists, code & math** — Answers format cleanly into responsive Markdown tables, bulleted/numbered lists, fenced code blocks, blockquotes, and KaTeX math (`$...$` / `$$...$$`).
-6. **Verified source citations & one-click `Copy`** — Every grounded response cites exact source filenames (e.g., `northstar-support-playbook.md`). If the uploaded files lack enough evidence, the assistant replies strictly with `"I don't have enough information in the uploaded documents."` instead of guessing. Hover any answer to click **Copy**.
-7. **One-click contextual follow-ups** — Click the suggested `↳ Would you like to know ...?` card beneath a response to immediately ask the next logical question.
-8. **Auto-titled persistent chat history** — Completed threads receive short topic titles automatically and persist locally (`localStorage`) along with each thread's pinned documents.
+3. **Inline source attribution (`[filename]`)** — Answers cite exact document filenames beside the facts they support. When the pinned files do not contain sufficient evidence, the assistant refuses to guess and replies with `"I don't have enough information in the uploaded documents."`.
+4. **Clickable suggested follow-ups (`↳ Would you like to know ...?`)** — Each answer ends with a clickable follow-up card derived from retrieved context—click it directly to ask the next question without retyping.
+5. **Auto-titled persistent `Chat history`** — Conversations automatically receive concise topic titles and save locally (`localStorage`) together with each session's pinned documents.
 
 ### Dark Mode & Multi-Document Cross-Referencing
 
