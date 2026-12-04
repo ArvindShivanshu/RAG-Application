@@ -315,7 +315,7 @@ export function DocumentSidebar({
         )}
       </div>
 
-      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-3 pb-3">
+      <div className="min-h-[104px] flex-1 space-y-1.5 overflow-y-auto px-3 pb-3">
         {uploadingFiles.map((name, idx) => (
           <div
             key={`uploading-${name}-${idx}`}
@@ -413,7 +413,7 @@ export function DocumentSidebar({
               New chat
             </button>
           </div>
-          <div className="max-h-40 space-y-1 overflow-y-auto pr-0.5">
+          <div className="max-h-[376px] space-y-1 overflow-y-auto pr-0.5">
             {visibleChats.map((chat) => {
               const isActive = chat.id === activeChatId;
               return (
@@ -443,7 +443,7 @@ export function DocumentSidebar({
                     }}
                     title={`Delete chat: ${chat.title}`}
                     aria-label={`Delete chat: ${chat.title}`}
-                    className="shrink-0 rounded-[var(--rb-r-xs)] p-1 text-zinc-400 opacity-70 transition hover:bg-zinc-200/70 hover:text-rose-600 hover:opacity-100 disabled:opacity-40 dark:text-zinc-500 dark:hover:bg-white/[0.08] dark:hover:text-rose-300"
+                    className="pointer-events-none shrink-0 rounded-[var(--rb-r-xs)] p-1 text-zinc-400 opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus:pointer-events-auto focus:opacity-100 hover:bg-zinc-200/70 hover:text-rose-600 disabled:pointer-events-none disabled:opacity-0 dark:text-zinc-500 dark:hover:bg-white/[0.08] dark:hover:text-rose-300"
                   >
                     <Trash2 className="h-3 w-3" />
                   </button>
