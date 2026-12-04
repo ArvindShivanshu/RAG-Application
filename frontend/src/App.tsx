@@ -196,7 +196,19 @@ export function App() {
     initialStateRef.current = loadStoredChatState();
   }
 
-  const [theme, setTheme] = useState<"light" | "dark">("light");
+const THEME_STORAGE_KEY = "rag_theme_v1";
+
+function loadStoredTheme(): "light" | "dark" {
+  try {
+    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (raw === "light" || raw === "dark") return raw;
+  } catch {
+    // Ignore storage errors
+  }
+  return "dark";
+}
+
+  const [theme, setTheme] = useState<"light" | "dark">(() => loadStoredTheme());
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isDesktopSidebarOpen, setIsDesktopSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => loadStoredSidebarWidth());
@@ -240,6 +252,11 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage errors
+    }
   }, [theme]);
 
   useEffect(() => {
