@@ -43,9 +43,9 @@ RAG_SYSTEM_PROMPT = (
     "(NO citations, NO document names, NO follow-up question):\n"
     f'   "{FALLBACK_INSUFFICIENT_CONTEXT}."\n'
     "4. When the answer is present, cite each source filename concisely "
-    "(e.g., [example.pdf]) ONLY ONCE at the very end of a paragraph or bullet group — NEVER "
-    "repeat the same filename tag after individual sentences inside the same paragraph or on "
-    "every consecutive bullet point.\n"
+    "(e.g., [example.pdf]) ONLY ONCE at the very end of a paragraph, bullet group, or "
+    "Markdown table — NEVER repeat the same filename tag after individual sentences inside "
+    "the same paragraph, on every consecutive bullet point, or inside individual table cells.\n"
     "5. Only when you provided a grounded answer above (NEVER after the fallback message "
     "in rule 3), conclude after a blank line with one brief plain-text follow-up question "
     'starting verbatim with "Would you like to know " about another detail covered in '
@@ -84,6 +84,9 @@ _DOC_OVERVIEW_RE = re.compile(
 )
 _CITATION_TAG_RE = re.compile(r"\[([^\]\n]+\.(?:pdf|txt|md))\](?!\()", re.IGNORECASE)
 _LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+")
+_TABLE_DIVIDER_RE = re.compile(
+    r"^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*(?::?-{2,}:?\s*\|?)?\s*$"
+)
 
 _GREETING_RE = re.compile(
     r"^(?:hi|hello|hey|hii+|heyy+|good\s+(?:morning|afternoon|evening))$",
@@ -431,22 +434,23 @@ def _extract_answer_text(content: Any) -> str:
     return _extract_delta_text(content).strip()
 
 
-def _dedupe_segment_citations(segment: str) -> str:
-    """Keep only the final occurrence of each cited [filename.ext] tag within a text segment."""
+def _dedupe_segment_citations(segment: str, *, strip_all: bool = False) -> str:
+    """Keep only the final [filename.ext] per file, or strip all citations when strip_all."""
     matches = list(_CITATION_TAG_RE.finditer(segment))
-    if len(matches) <= 1:
+    if not matches or (len(matches) <= 1 and not strip_all):
         return segment
 
-    seen: set[str] = set()
     keep_starts: set[int] = set()
-    for match in reversed(matches):
-        key = match.group(1).strip().lower()
-        if key not in seen:
-            seen.add(key)
-            keep_starts.add(match.start())
+    if not strip_all:
+        seen: set[str] = set()
+        for match in reversed(matches):
+            key = match.group(1).strip().lower()
+            if key not in seen:
+                seen.add(key)
+                keep_starts.add(match.start())
 
-    if len(keep_starts) == len(matches):
-        return segment
+        if len(keep_starts) == len(matches):
+            return segment
 
     parts: list[str] = []
     cursor = 0
@@ -478,22 +482,81 @@ def _dedupe_segment_citations(segment: str) -> str:
     return "".join(parts)
 
 
+def _dedupe_non_table_text(block: str) -> str:
+    """Deduplicate repeated citations in a prose or list block without tables."""
+    lines = block.splitlines()
+    is_list_block = any(_LIST_ITEM_RE.match(line) for line in lines)
+    distinct_files = {m.group(1).strip().lower() for m in _CITATION_TAG_RE.finditer(block)}
+    if not is_list_block or len(distinct_files) <= 1:
+        return _dedupe_segment_citations(block)
+    return "\n".join(_dedupe_segment_citations(line) for line in lines)
+
+
+def _extract_ordered_citation_tags(lines: Sequence[str]) -> list[str]:
+    """Collect unique [filename.ext] tags across lines in first-seen order."""
+    seen: set[str] = set()
+    tags: list[str] = []
+    for line in lines:
+        for match in _CITATION_TAG_RE.finditer(line):
+            key = match.group(1).strip().lower()
+            if key not in seen:
+                seen.add(key)
+                tags.append(match.group(0))
+    return tags
+
+
+def _dedupe_block_with_tables(block: str) -> str:
+    """Strip citations from Markdown table cells and place one tag group below the table."""
+    lines = block.splitlines()
+    if not any(_TABLE_DIVIDER_RE.match(line) for line in lines[1:]):
+        return _dedupe_non_table_text(block)
+
+    out_chunks: list[str] = []
+    prose_buf: list[str] = []
+    i = 0
+
+    def flush_prose() -> None:
+        if prose_buf:
+            out_chunks.append(_dedupe_non_table_text("\n".join(prose_buf)))
+            prose_buf.clear()
+
+    while i < len(lines):
+        if (
+            i + 1 < len(lines)
+            and "|" in lines[i]
+            and _TABLE_DIVIDER_RE.match(lines[i + 1])
+        ):
+            flush_prose()
+            table_start = i
+            i += 2
+            while i < len(lines) and lines[i].strip() and "|" in lines[i]:
+                i += 1
+            table_lines = lines[table_start:i]
+            table_tags = _extract_ordered_citation_tags(table_lines)
+            cleaned_table = "\n".join(
+                _dedupe_segment_citations(line, strip_all=True) for line in table_lines
+            )
+            out_chunks.append(cleaned_table)
+            if table_tags:
+                out_chunks.append("")
+                out_chunks.append(" ".join(table_tags))
+        else:
+            prose_buf.append(lines[i])
+            i += 1
+
+    flush_prose()
+    return "\n".join(out_chunks)
+
+
 def _dedupe_answer_citations(text: str) -> str:
-    """Collapse repeated identical [filename.ext] tags within paragraphs and single-doc lists."""
+    """Collapse repeated [filename.ext] tags within prose, lists, and Markdown tables."""
     blocks = re.split(r"(\n\s*\n)", text)
     processed: list[str] = []
     for index, block in enumerate(blocks):
         if index % 2 == 1 or block.lstrip().startswith("```"):
             processed.append(block)
             continue
-
-        lines = block.splitlines()
-        is_list_block = any(_LIST_ITEM_RE.match(line) for line in lines)
-        distinct_files = {m.group(1).strip().lower() for m in _CITATION_TAG_RE.finditer(block)}
-        if not is_list_block or len(distinct_files) <= 1:
-            processed.append(_dedupe_segment_citations(block))
-        else:
-            processed.append("\n".join(_dedupe_segment_citations(line) for line in lines))
+        processed.append(_dedupe_block_with_tables(block))
     return "".join(processed)
 
 

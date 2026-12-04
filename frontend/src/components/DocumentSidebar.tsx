@@ -65,12 +65,7 @@ function FileTypeIcon({ filename }: { filename: string }) {
 
 function StatusBadge({ status }: { status: string }) {
   if (status === "indexed") {
-    return (
-      <span className="inline-flex shrink-0 items-center gap-1 rounded-[var(--rb-r-xs)] border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-emerald-400">
-        <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
-        Ready
-      </span>
-    );
+    return null;
   }
   if (status === "pending" || status === "processing") {
     return (
@@ -194,7 +189,7 @@ export function DocumentSidebar({
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
               <FileText className="h-3 w-3 text-zinc-400 dark:text-zinc-500" />
-              {health.database === "connected" ? "Ready to answer" : "Service unavailable"}
+              {health.database === "connected" ? "Vector store connected" : "Service unavailable"}
             </span>
             {health.status === "ok" ? (
               <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">

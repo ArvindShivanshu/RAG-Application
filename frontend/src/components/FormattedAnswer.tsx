@@ -7,7 +7,173 @@ interface FormattedAnswerProps {
 }
 
 const INLINE_REGEX =
-  /(`[^`]+`|\*\*[^*\n]+\*\*|\$(?![\s),.;:])[^$\n]*?(?<![\s\\])\$|\\\([^)\n]+\\\)|\s*\[[^\]\n]+\.(?:pdf|txt|md)\](?:\s*[.,;:])?)/gi;
+  /(`[^`]+`|\*\*[^*\n]+\*\*|\$(?![\s),.;:])[^$\n]*?(?<![\s\\])\$|\\\([^)\n]+\\\)|\s*\[[^\]\n]+\.(?:pdf|txt|md)\](?!\()(?:\s*[.,;:!?])?)/gi;
+
+const CITATION_TAG_RE = /\[([^\]\n]+\.(?:pdf|txt|md))\](?!\()/gi;
+const LIST_ITEM_RE = /^\s*(?:[-*+]|\d+\.)\s+/;
+const TABLE_DIVIDER_RE = /^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*(?::?-{2,}:?\s*\|?)?\s*$/;
+
+type TableAlignment = "left" | "center" | "right" | null;
+
+function isTableStart(lines: string[], idx: number): boolean {
+  return (
+    idx + 1 < lines.length &&
+    lines[idx].includes("|") &&
+    TABLE_DIVIDER_RE.test(lines[idx + 1])
+  );
+}
+
+function parseTableCells(line: string): string[] {
+  const inner = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  return inner.split("|").map((cell) => cell.trim());
+}
+
+function parseTableAlignments(dividerLine: string): TableAlignment[] {
+  return parseTableCells(dividerLine).map((cell) => {
+    const startsColon = cell.startsWith(":");
+    const endsColon = cell.endsWith(":");
+    if (startsColon && endsColon) return "center";
+    if (endsColon) return "right";
+    if (startsColon) return "left";
+    return null;
+  });
+}
+
+function dedupeSegmentCitations(segment: string, stripAll = false): string {
+  const matches = Array.from(segment.matchAll(new RegExp(CITATION_TAG_RE.source, "gi")));
+  if (matches.length === 0 || (matches.length <= 1 && !stripAll)) {
+    return segment;
+  }
+
+  const keepStarts = new Set<number>();
+  if (!stripAll) {
+    const seen = new Set<string>();
+    for (let i = matches.length - 1; i >= 0; i -= 1) {
+      const m = matches[i];
+      const key = m[1].trim().toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        keepStarts.add(m.index ?? 0);
+      }
+    }
+    if (keepStarts.size === matches.length) {
+      return segment;
+    }
+  }
+
+  let out = "";
+  let cursor = 0;
+  for (const match of matches) {
+    const start = match.index ?? 0;
+    const end = start + match[0].length;
+    out += segment.slice(cursor, start);
+    cursor = end;
+    if (keepStarts.has(start)) {
+      out += match[0];
+      continue;
+    }
+
+    const beforeTrimmed = out.replace(/[ \t]+$/, "");
+    const after = segment.slice(cursor);
+    const afterTrimmed = after.replace(/^[ \t]+/, "");
+    const hadSpace = beforeTrimmed.length < out.length || afterTrimmed.length < after.length;
+    out = beforeTrimmed;
+    if (
+      hadSpace &&
+      beforeTrimmed.length > 0 &&
+      afterTrimmed.length > 0 &&
+      !/[\n(\[]$/.test(beforeTrimmed) &&
+      !/^[\n.,;:!?)\]]/.test(afterTrimmed)
+    ) {
+      out += " ";
+    }
+    cursor += after.length - afterTrimmed.length;
+  }
+
+  out += segment.slice(cursor);
+  return out;
+}
+
+function dedupeNonTableBlock(block: string): string {
+  const lines = block.split("\n");
+  const isListBlock = lines.some((line) => LIST_ITEM_RE.test(line));
+  const distinctFiles = new Set<string>();
+  for (const match of block.matchAll(new RegExp(CITATION_TAG_RE.source, "gi"))) {
+    distinctFiles.add(match[1].trim().toLowerCase());
+  }
+  if (!isListBlock || distinctFiles.size <= 1) {
+    return dedupeSegmentCitations(block);
+  }
+  return lines.map((line) => dedupeSegmentCitations(line)).join("\n");
+}
+
+function dedupeBlockWithTables(block: string): string {
+  const lines = block.split("\n");
+  if (!lines.slice(1).some((line) => TABLE_DIVIDER_RE.test(line))) {
+    return dedupeNonTableBlock(block);
+  }
+
+  const outChunks: string[] = [];
+  const proseBuf: string[] = [];
+  let i = 0;
+
+  const flushProse = () => {
+    if (proseBuf.length > 0) {
+      outChunks.push(dedupeNonTableBlock(proseBuf.join("\n")));
+      proseBuf.length = 0;
+    }
+  };
+
+  while (i < lines.length) {
+    if (isTableStart(lines, i)) {
+      flushProse();
+      const tableStart = i;
+      i += 2;
+      while (i < lines.length && lines[i].trim() && lines[i].includes("|")) {
+        i += 1;
+      }
+      const tableLines = lines.slice(tableStart, i);
+      const seen = new Set<string>();
+      const tableTags: string[] = [];
+      for (const line of tableLines) {
+        for (const match of line.matchAll(new RegExp(CITATION_TAG_RE.source, "gi"))) {
+          const key = match[1].trim().toLowerCase();
+          if (!seen.has(key)) {
+            seen.add(key);
+            tableTags.push(match[0]);
+          }
+        }
+      }
+      outChunks.push(tableLines.map((line) => dedupeSegmentCitations(line, true)).join("\n"));
+      if (tableTags.length > 0) {
+        outChunks.push("");
+        outChunks.push(tableTags.join(" "));
+      }
+    } else {
+      proseBuf.push(lines[i]);
+      i += 1;
+    }
+  }
+
+  flushProse();
+  return outChunks.join("\n");
+}
+
+function dedupeAnswerCitations(content: string): string {
+  const normalized = content.replace(/\r\n/g, "\n");
+  const fenceSegments = normalized.split(/(```[\s\S]*?```)/g);
+  return fenceSegments
+    .map((segment) => {
+      if (!segment || (segment.startsWith("```") && segment.endsWith("```"))) {
+        return segment;
+      }
+      const blocks = segment.split(/(\n\s*\n)/);
+      return blocks
+        .map((block, idx) => (idx % 2 === 1 ? block : dedupeBlockWithTables(block)))
+        .join("");
+    })
+    .join("");
+}
 
 function renderKatexHtml(expr: string, displayMode: boolean): string {
   return katex.renderToString(expr.trim(), {
@@ -55,14 +221,15 @@ function renderInline(text: string): ReactNode[] {
       );
     }
 
-    const citeMatch = token.match(/^(\s*)\[([^\]\n]+\.(?:pdf|txt|md))\](?:\s*([.,;:]))?$/i);
+    const citeMatch = token.match(/^(\s*)\[([^\]\n]+\.(?:pdf|txt|md))\](?:\s*([.,;:!?]))?$/i);
     if (citeMatch) {
       const [, leadingWs, filename, punct] = citeMatch;
       return (
         <Fragment key={idx}>
           {punct ?? ""}
           <span
-            className={`${leadingWs || punct ? "ml-1.5" : ""} inline-flex items-center rounded-[var(--rb-r-xs)] border border-zinc-200 bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-700 align-baseline dark:border-white/[0.08] dark:bg-zinc-900 dark:text-zinc-300`}
+            className={`${leadingWs || punct ? "ml-1.5" : ""} inline-flex max-w-full items-center truncate rounded-[var(--rb-r-xs)] border border-zinc-200 bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-700 align-baseline dark:border-white/[0.08] dark:bg-zinc-900 dark:text-zinc-300`}
+            title={filename}
           >
             {filename}
           </span>
@@ -78,6 +245,9 @@ type BlockNode =
   | { kind: "code"; value: string }
   | { kind: "math"; value: string }
   | { kind: "heading"; level: number; value: string }
+  | { kind: "hr" }
+  | { kind: "blockquote"; value: string }
+  | { kind: "table"; headers: string[]; alignments: TableAlignment[]; rows: string[][] }
   | { kind: "ul"; items: string[] }
   | { kind: "ol"; items: string[] }
   | { kind: "paragraph"; value: string };
@@ -153,6 +323,42 @@ function parseBlocks(text: string): BlockNode[] {
         continue;
       }
 
+      // Markdown table (header row + | :--- | divider + body rows)
+      if (isTableStart(lines, i)) {
+        const headers = parseTableCells(lines[i]);
+        const alignments = parseTableAlignments(lines[i + 1]);
+        i += 2;
+        const rows: string[][] = [];
+        while (i < lines.length) {
+          const rowTrim = lines[i].trim();
+          if (!rowTrim || !rowTrim.includes("|") || TABLE_DIVIDER_RE.test(rowTrim)) {
+            break;
+          }
+          rows.push(parseTableCells(lines[i]));
+          i += 1;
+        }
+        blocks.push({ kind: "table", headers, alignments, rows });
+        continue;
+      }
+
+      // Horizontal rule (--- / ***)
+      if (/^(?:[-*_]\s*){3,}$/.test(trimmed)) {
+        blocks.push({ kind: "hr" });
+        i += 1;
+        continue;
+      }
+
+      // Blockquote (> ...)
+      if (/^>\s?/.test(trimmed)) {
+        const quoteLines: string[] = [];
+        while (i < lines.length && /^>\s?/.test(lines[i].trim())) {
+          quoteLines.push(lines[i].trim().replace(/^>\s?/, ""));
+          i += 1;
+        }
+        blocks.push({ kind: "blockquote", value: quoteLines.join("\n") });
+        continue;
+      }
+
       // Unordered bullet list (- or * followed by space)
       if (/^[-*]\s+/.test(trimmed)) {
         const items: string[] = [];
@@ -184,6 +390,9 @@ function parseBlocks(text: string): BlockNode[] {
           t.startsWith("$$") ||
           t.startsWith("\\[") ||
           /^#{1,4}\s+/.test(t) ||
+          /^(?:[-*_]\s*){3,}$/.test(t) ||
+          /^>\s?/.test(t) ||
+          isTableStart(lines, i) ||
           /^[-*]\s+/.test(t) ||
           /^\d+\.\s+/.test(t)
         ) {
@@ -202,7 +411,8 @@ function parseBlocks(text: string): BlockNode[] {
 }
 
 export function FormattedAnswer({ content, isStreaming = false }: FormattedAnswerProps) {
-  const blocks = parseBlocks(content);
+  const displayContent = dedupeAnswerCitations(content);
+  const blocks = parseBlocks(displayContent);
   const renderedElements: ReactNode[] = blocks.map((block, blockIdx) => {
     const isLast = blockIdx === blocks.length - 1;
 
@@ -237,6 +447,81 @@ export function FormattedAnswer({ content, isStreaming = false }: FormattedAnswe
           {renderInline(block.value)}
           {isStreaming && isLast && <span className="rag-stream-cursor" />}
         </h4>
+      );
+    }
+
+    if (block.kind === "hr") {
+      return <hr key={blockIdx} className="my-2 border-zinc-200 dark:border-white/[0.08]" />;
+    }
+
+    if (block.kind === "blockquote") {
+      return (
+        <blockquote
+          key={blockIdx}
+          className="border-l-2 border-zinc-300 pl-3 text-zinc-700 dark:border-white/20 dark:text-zinc-300"
+        >
+          <p className="whitespace-pre-wrap leading-relaxed">
+            {renderInline(block.value)}
+            {isStreaming && isLast && <span className="rag-stream-cursor" />}
+          </p>
+        </blockquote>
+      );
+    }
+
+    if (block.kind === "table") {
+      const colAlignClass = (colIdx: number) => {
+        const align = block.alignments[colIdx];
+        if (align === "center") return "text-center";
+        if (align === "right") return "text-right";
+        return "text-left";
+      };
+
+      return (
+        <div
+          key={blockIdx}
+          className="overflow-x-auto rounded-[var(--rb-r-md)] border border-zinc-200 bg-white dark:border-white/[0.08] dark:bg-[#111113]"
+        >
+          <table className="w-full border-collapse text-left text-[13px]">
+            <thead className="border-b border-zinc-200 bg-zinc-50/90 dark:border-white/[0.08] dark:bg-white/[0.04]">
+              <tr>
+                {block.headers.map((header, colIdx) => (
+                  <th
+                    key={colIdx}
+                    className={`whitespace-nowrap px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400 ${colAlignClass(colIdx)}`}
+                  >
+                    {renderInline(header)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-200/80 dark:divide-white/[0.06]">
+              {block.rows.map((row, rowIdx) => (
+                <tr
+                  key={rowIdx}
+                  className="transition-colors hover:bg-zinc-50/70 dark:hover:bg-white/[0.02]"
+                >
+                  {block.headers.map((_, colIdx) => {
+                    const cell = row[colIdx] ?? "";
+                    const showCursor =
+                      isStreaming &&
+                      isLast &&
+                      rowIdx === block.rows.length - 1 &&
+                      colIdx === block.headers.length - 1;
+                    return (
+                      <td
+                        key={colIdx}
+                        className={`px-3.5 py-2.5 align-top text-zinc-800 dark:text-zinc-200 ${colAlignClass(colIdx)}`}
+                      >
+                        {cell ? renderInline(cell) : null}
+                        {showCursor && <span className="rag-stream-cursor" />}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       );
     }
 

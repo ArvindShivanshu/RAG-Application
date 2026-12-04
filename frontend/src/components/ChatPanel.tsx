@@ -143,7 +143,7 @@ export function ChatPanel({
     <form
       onSubmit={handleSubmit}
       className={`w-full rounded-[var(--rb-r-xl)] border border-zinc-200 bg-white px-3.5 py-2.5 shadow-xs transition-colors focus-within:border-zinc-400 dark:border-white/[0.10] dark:bg-[#111113] dark:shadow-none dark:focus-within:border-white/25 ${
-        compactMargin ? "" : "mx-auto max-w-2xl"
+        compactMargin ? "" : "mx-auto max-w-3xl"
       }`}
     >
       <div className="flex items-start gap-2">
@@ -210,7 +210,7 @@ export function ChatPanel({
         <div className="flex items-center gap-3">
           <h2 className="text-sm font-medium text-zinc-950 dark:text-zinc-100">Document Q&amp;A</h2>
           <span className="text-xs text-zinc-500">
-            {indexedDocCount} document{indexedDocCount === 1 ? "" : "s"} ready
+            {indexedDocCount} document{indexedDocCount === 1 ? "" : "s"}
           </span>
         </div>
 
@@ -252,7 +252,7 @@ export function ChatPanel({
         ref={scrollContainerRef}
         className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-8"
       >
-        <div className="mx-auto flex min-h-full max-w-2xl flex-col">
+        <div className="mx-auto flex min-h-full max-w-3xl flex-col">
           {messages.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center py-8 text-center">
               <h3 className="text-xl font-medium tracking-tight text-zinc-950 dark:text-zinc-100">
@@ -282,7 +282,7 @@ export function ChatPanel({
               </div>
             </div>
           ) : (
-            <div className="space-y-5 pb-2">
+            <div className="space-y-5 pb-6">
               {messages.map((entry) => {
                 const parsed =
                   entry.role === "assistant" && !entry.isStreaming && !entry.isError
@@ -320,25 +320,9 @@ export function ChatPanel({
                               isStreaming={entry.isStreaming}
                             />
 
-                            {!entry.isStreaming && parsed.followUp && (
-                              <div className="mt-3 border-t border-zinc-200/80 pt-2.5 dark:border-white/[0.08]">
-                                <button
-                                  type="button"
-                                  disabled={isQuerying}
-                                  onClick={() =>
-                                    void onSendQuestion(toFollowUpPrompt(parsed.followUp!))
-                                  }
-                                  className="group/followup inline-flex max-w-full cursor-pointer items-start gap-2 rounded-[var(--rb-r-md)] border border-zinc-200 bg-zinc-50 px-3 py-2 text-left text-xs text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-950 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:border-white/20 dark:hover:bg-white/[0.07] dark:hover:text-white"
-                                >
-                                  <CornerDownRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400 transition group-hover/followup:text-zinc-700 dark:text-zinc-500 dark:group-hover/followup:text-zinc-200" />
-                                  <span className="leading-relaxed">{parsed.followUp}</span>
-                                </button>
-                              </div>
-                            )}
-
                             {!entry.isStreaming && (
                               <div
-                                className={`mt-2 flex items-center justify-end transition-opacity duration-150 ${
+                                className={`mt-2 flex items-center justify-start transition-opacity duration-150 ${
                                   copiedId === entry.id
                                     ? "opacity-100"
                                     : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
@@ -362,6 +346,22 @@ export function ChatPanel({
                                       <span>Copy</span>
                                     </>
                                   )}
+                                </button>
+                              </div>
+                            )}
+
+                            {!entry.isStreaming && parsed.followUp && (
+                              <div className="mt-2.5 border-t border-zinc-200/80 pt-2.5 dark:border-white/[0.08]">
+                                <button
+                                  type="button"
+                                  disabled={isQuerying}
+                                  onClick={() =>
+                                    void onSendQuestion(toFollowUpPrompt(parsed.followUp!))
+                                  }
+                                  className="group/followup inline-flex max-w-full cursor-pointer items-start gap-2 rounded-[var(--rb-r-md)] border border-zinc-200 bg-zinc-50 px-3 py-2 text-left text-xs text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-950 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:border-white/20 dark:hover:bg-white/[0.07] dark:hover:text-white"
+                                >
+                                  <CornerDownRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400 transition group-hover/followup:text-zinc-700 dark:text-zinc-500 dark:group-hover/followup:text-zinc-200" />
+                                  <span className="leading-relaxed">{parsed.followUp}</span>
                                 </button>
                               </div>
                             )}

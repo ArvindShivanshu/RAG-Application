@@ -659,3 +659,23 @@ def test_normalize_rag_answer_dedupes_repeated_paragraph_and_bullet_citations() 
         "- Uses HNSW graphs for speed [a.pdf].\n"
         "- Deploys via Compose [b.pdf]."
     )
+
+
+def test_normalize_rag_answer_moves_table_citations_below_table() -> None:
+    raw = (
+        "Here are the team details:\n\n"
+        "| Role | Name | Email |\n"
+        "| :--- | :--- | :--- |\n"
+        "| Team Leader | Shivanshu | sg7502@srmist.edu.in [ACADRON-SIH-Pitch_Deck.pdf] |\n"
+        "| Team Member | Aditi | ap7589@srmist.edu.in [ACADRON-SIH-Pitch_Deck.pdf] |\n\n"
+        "Would you like to know their semester details [ACADRON-SIH-Pitch_Deck.pdf]?"
+    )
+    assert _normalize_rag_answer(raw) == (
+        "Here are the team details:\n\n"
+        "| Role | Name | Email |\n"
+        "| :--- | :--- | :--- |\n"
+        "| Team Leader | Shivanshu | sg7502@srmist.edu.in |\n"
+        "| Team Member | Aditi | ap7589@srmist.edu.in |\n\n"
+        "[ACADRON-SIH-Pitch_Deck.pdf]\n\n"
+        "Would you like to know their semester details?"
+    )
