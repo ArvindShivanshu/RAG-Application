@@ -21,7 +21,25 @@ import type {
   UiChatEntry,
 } from "./types/rag";
 
-const ALLOWED_EXTENSIONS = [".pdf", ".txt", ".md"];
+const ALLOWED_EXTENSIONS = [
+  ".pdf",
+  ".docx",
+  ".pptx",
+  ".xlsx",
+  ".csv",
+  ".tsv",
+  ".txt",
+  ".md",
+  ".markdown",
+  ".rst",
+  ".html",
+  ".htm",
+  ".json",
+  ".xml",
+  ".yaml",
+  ".yml",
+  ".log",
+];
 const CHATS_STORAGE_KEY = "rag_studio_chats_v1";
 const ACTIVE_CHAT_STORAGE_KEY = "rag_studio_active_chat_v1";
 
@@ -304,8 +322,12 @@ export function App() {
     const targetChatId = activeChat.id;
     const unsupported = selected.filter((file) => !hasSupportedExtension(file.name));
     if (unsupported.length > 0) {
+      const hasLegacyOffice = unsupported.some((f) => /\.(?:doc|ppt|xls)$/i.test(f.name));
+      const legacyHint = hasLegacyOffice
+        ? " Legacy .doc/.ppt/.xls files must be saved as .docx/.pptx/.xlsx or .pdf."
+        : "";
       setUploadError(
-        `Unsupported file type: ${unsupported.map((f) => f.name).join(", ")}. Allowed: .pdf, .txt, .md.`
+        `Unsupported file type: ${unsupported.map((f) => f.name).join(", ")}.${legacyHint} Supported: PDF, DOCX, PPTX, XLSX, CSV, TSV, TXT, MD, HTML, JSON, XML, YAML.`
       );
     } else {
       setUploadError(null);
@@ -781,7 +803,7 @@ export function App() {
               Drop files to upload
             </p>
             <p className="mt-1 text-xs text-zinc-500">
-              PDF, TXT, or Markdown will be added to this chat
+              PDF, DOCX, PPTX, XLSX, CSV, TXT, or Markdown will be added to this chat
             </p>
           </div>
         </div>

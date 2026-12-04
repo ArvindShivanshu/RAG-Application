@@ -3,17 +3,30 @@
 from __future__ import annotations
 
 import asyncio
+import csv
 import io
+import json
 import logging
 import re
 import uuid
+import zipfile
 from collections.abc import Awaitable, Callable, Sequence
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
+import docx
+import openpyxl
+import pptx
+from docx.opc.exceptions import PackageNotFoundError as DocxPackageNotFoundError
+from docx.table import Table as DocxTable
+from docx.text.paragraph import Paragraph as DocxParagraph
 from langchain_core.documents import Document as LangChainDocument
 from langchain_core.embeddings import Embeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+from openpyxl.utils.exceptions import InvalidFileException
+from pptx.exc import PackageNotFoundError as PptxPackageNotFoundError
+from pptx.shapes.group import GroupShape
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 from sqlalchemy import delete, func, select
@@ -25,7 +38,32 @@ from app.models import Document, DocumentChunk, DocumentStatus
 
 logger = logging.getLogger(__name__)
 
-SUPPORTED_EXTENSIONS = frozenset({".pdf", ".txt", ".md"})
+SUPPORTED_EXTENSIONS = frozenset(
+    {
+        ".pdf",
+        ".docx",
+        ".pptx",
+        ".xlsx",
+        ".csv",
+        ".tsv",
+        ".txt",
+        ".md",
+        ".markdown",
+        ".rst",
+        ".html",
+        ".htm",
+        ".json",
+        ".xml",
+        ".yaml",
+        ".yml",
+        ".log",
+    }
+)
+_LEGACY_OFFICE_HINTS = {
+    ".doc": " Convert legacy '.doc' files to '.docx' or '.pdf'.",
+    ".ppt": " Convert legacy '.ppt' files to '.pptx' or '.pdf'.",
+    ".xls": " Convert legacy '.xls' files to '.xlsx', '.csv', or '.pdf'.",
+}
 _EMBED_BATCH_MAX_CHUNKS = 24
 _EMBED_BATCH_MAX_TOKENS = 10_000
 _EMBED_MAX_RETRIES_PER_BATCH = 5
@@ -49,8 +87,9 @@ class UnsupportedFileTypeError(IngestionError):
 
     def __init__(self, extension: str) -> None:
         allowed = ", ".join(sorted(SUPPORTED_EXTENSIONS))
+        hint = _LEGACY_OFFICE_HINTS.get(extension.lower(), "")
         super().__init__(
-            f"Unsupported file type '{extension or '<none>'}'. Allowed types: {allowed}.",
+            f"Unsupported file type '{extension or '<none>'}'.{hint} Allowed types: {allowed}.",
             status_code=400,
         )
 
@@ -125,21 +164,65 @@ def validate_upload_metadata(filename: str | None, size_bytes: int) -> tuple[str
 
 
 def _clean_text(text: str) -> str:
-    """Strip NUL bytes and collapse excessive PDF whitespace to save embedding tokens."""
+    """Strip NUL bytes and collapse excessive whitespace to save embedding tokens."""
     cleaned = text.replace("\x00", "")
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
     return cleaned.strip()
 
 
-def extract_documents(filename: str, extension: str, data: bytes) -> list[LangChainDocument]:
-    """Extract LangChain Document objects from .pdf, .txt, or .md file bytes."""
-    if extension == ".pdf":
-        return _extract_pdf_documents(filename, data)
-    return _extract_text_documents(filename, extension, data)
+def _decode_text_bytes(data: bytes) -> str:
+    """Decode UTF-8 (with optional BOM) or UTF-16 bytes into clean plain text."""
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            return data.decode("utf-16")
+        except UnicodeDecodeError as exc:
+            raise InvalidDocumentError("Uploaded UTF-16 file could not be decoded.") from exc
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise InvalidDocumentError("Uploaded text file must be valid UTF-8 or UTF-16.") from exc
 
 
-def _extract_pdf_documents(filename: str, data: bytes) -> list[LangChainDocument]:
+def _format_markdown_table(
+    raw_rows: Sequence[Sequence[Any]],
+    *,
+    max_rows_per_block: int = 25,
+) -> str:
+    """Format tabular rows into header-preserving Markdown table block(s)."""
+    cleaned_rows: list[list[str]] = []
+    for row in raw_rows:
+        cells = [
+            re.sub(r"\s+", " ", "" if cell is None else str(cell)).replace("|", "\\|").strip()
+            for cell in row
+        ]
+        while cells and not cells[-1]:
+            cells.pop()
+        if any(cells):
+            cleaned_rows.append(cells)
+
+    if not cleaned_rows:
+        return ""
+
+    col_count = max(len(r) for r in cleaned_rows)
+    padded = [r + [""] * (col_count - len(r)) for r in cleaned_rows]
+    if len(padded) == 1:
+        return " | ".join(c for c in padded[0] if c)
+
+    headers = padded[0]
+    header_line = "| " + " | ".join(headers) + " |"
+    divider_line = "| " + " | ".join(["---"] * col_count) + " |"
+    data_rows = padded[1:]
+
+    blocks: list[str] = []
+    for start in range(0, len(data_rows), max_rows_per_block):
+        batch = data_rows[start : start + max_rows_per_block]
+        row_lines = ["| " + " | ".join(row) + " |" for row in batch]
+        blocks.append("\n".join([header_line, divider_line, *row_lines]))
+    return "\n\n".join(blocks)
+
+
+def _extract_pdf_documents(filename: str, extension: str, data: bytes) -> list[LangChainDocument]:
     """Extract per-page text from PDF bytes using pypdf."""
     try:
         reader = PdfReader(io.BytesIO(data))
@@ -158,7 +241,7 @@ def _extract_pdf_documents(filename: str, data: bytes) -> list[LangChainDocument
                     page_content=text,
                     metadata={
                         "source": filename,
-                        "file_type": ".pdf",
+                        "file_type": extension,
                         "page": page_index,
                     },
                 )
@@ -169,17 +252,272 @@ def _extract_pdf_documents(filename: str, data: bytes) -> list[LangChainDocument
     return documents
 
 
+def _extract_docx_documents(
+    filename: str,
+    extension: str,
+    data: bytes,
+) -> list[LangChainDocument]:
+    """Extract ordered paragraphs and Markdown-formatted tables from a DOCX file."""
+    try:
+        word_doc = docx.Document(io.BytesIO(data))
+    except (DocxPackageNotFoundError, zipfile.BadZipFile, KeyError, ValueError) as exc:
+        raise InvalidDocumentError(
+            "Could not parse the uploaded DOCX file. Verify it is an unencrypted .docx archive."
+        ) from exc
+
+    blocks: list[str] = []
+    for item in word_doc.iter_inner_content():
+        if isinstance(item, DocxParagraph):
+            text = _clean_text(item.text)
+            if text:
+                blocks.append(text)
+        elif isinstance(item, DocxTable):
+            rows = [[cell.text for cell in row.cells] for row in item.rows]
+            table_md = _format_markdown_table(rows)
+            if table_md:
+                blocks.append(table_md)
+
+    cleaned = _clean_text("\n\n".join(blocks))
+    if not cleaned:
+        raise InvalidDocumentError("Uploaded DOCX file contains no extractable text.")
+
+    return [
+        LangChainDocument(
+            page_content=cleaned,
+            metadata={"source": filename, "file_type": extension},
+        )
+    ]
+
+
+def _collect_pptx_shape_blocks(shape: Any) -> list[str]:
+    """Recursively extract text and Markdown tables from PowerPoint shapes."""
+    blocks: list[str] = []
+    if isinstance(shape, GroupShape):
+        for child in shape.shapes:
+            blocks.extend(_collect_pptx_shape_blocks(child))
+        return blocks
+
+    if getattr(shape, "has_text_frame", False) and shape.text_frame is not None:
+        para_lines = [p.text.strip() for p in shape.text_frame.paragraphs if p.text.strip()]
+        if para_lines:
+            blocks.append("\n".join(para_lines))
+
+    if getattr(shape, "has_table", False) and shape.table is not None:
+        rows = [[cell.text for cell in row.cells] for row in shape.table.rows]
+        table_md = _format_markdown_table(rows)
+        if table_md:
+            blocks.append(table_md)
+
+    return blocks
+
+
+def _extract_pptx_documents(
+    filename: str,
+    extension: str,
+    data: bytes,
+) -> list[LangChainDocument]:
+    """Extract per-slide text, tables, and speaker notes from a PPTX presentation."""
+    try:
+        presentation = pptx.Presentation(io.BytesIO(data))
+    except (PptxPackageNotFoundError, zipfile.BadZipFile, KeyError, ValueError) as exc:
+        raise InvalidDocumentError(
+            "Could not parse the uploaded PPTX file. Verify it is an unencrypted .pptx deck."
+        ) from exc
+
+    documents: list[LangChainDocument] = []
+    for slide_index, slide in enumerate(presentation.slides, start=1):
+        blocks: list[str] = []
+        for shape in slide.shapes:
+            blocks.extend(_collect_pptx_shape_blocks(shape))
+
+        if slide.has_notes_slide and slide.notes_slide.notes_text_frame is not None:
+            notes = _clean_text(slide.notes_slide.notes_text_frame.text)
+            if notes:
+                blocks.append(f"Speaker Notes: {notes}")
+
+        content = _clean_text("\n\n".join(blocks))
+        if content:
+            documents.append(
+                LangChainDocument(
+                    page_content=content,
+                    metadata={
+                        "source": filename,
+                        "file_type": extension,
+                        "slide": slide_index,
+                    },
+                )
+            )
+
+    if not documents:
+        raise InvalidDocumentError("No extractable text found in the uploaded PPTX file.")
+    return documents
+
+
+def _extract_xlsx_documents(
+    filename: str,
+    extension: str,
+    data: bytes,
+) -> list[LangChainDocument]:
+    """Extract non-empty worksheets as Markdown tables from an XLSX workbook."""
+    try:
+        workbook = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    except (InvalidFileException, zipfile.BadZipFile, KeyError, OSError, ValueError) as exc:
+        raise InvalidDocumentError(
+            "Could not parse the uploaded XLSX file. Verify it is an unencrypted workbook."
+        ) from exc
+
+    documents: list[LangChainDocument] = []
+    try:
+        for sheet in workbook.worksheets:
+            rows = list(sheet.iter_rows(values_only=True))
+            table_md = _format_markdown_table(rows)
+            if table_md:
+                documents.append(
+                    LangChainDocument(
+                        page_content=f"## Sheet: {sheet.title}\n\n{table_md}",
+                        metadata={
+                            "source": filename,
+                            "file_type": extension,
+                            "sheet": sheet.title,
+                        },
+                    )
+                )
+    finally:
+        workbook.close()
+
+    if not documents:
+        raise InvalidDocumentError("Uploaded XLSX workbook contains no extractable data.")
+    return documents
+
+
+def _extract_delimited_documents(
+    filename: str,
+    extension: str,
+    data: bytes,
+) -> list[LangChainDocument]:
+    """Extract CSV or TSV rows into header-preserving Markdown table blocks."""
+    decoded = _decode_text_bytes(data)
+    delimiter = "\t" if extension == ".tsv" else ","
+    rows = list(csv.reader(io.StringIO(decoded), delimiter=delimiter))
+    table_md = _format_markdown_table(rows)
+    cleaned = _clean_text(table_md)
+    if not cleaned:
+        raise InvalidDocumentError("Uploaded delimited file contains no extractable data.")
+
+    return [
+        LangChainDocument(
+            page_content=cleaned,
+            metadata={"source": filename, "file_type": extension},
+        )
+    ]
+
+
+class _ReadableHTMLParser(HTMLParser):
+    """Lightweight HTML-to-text extractor skipping scripts, styles, and SVGs."""
+
+    _SKIP_TAGS = frozenset({"script", "style", "noscript", "svg"})
+    _BLOCK_TAGS = frozenset(
+        {
+            "p",
+            "div",
+            "section",
+            "article",
+            "li",
+            "tr",
+            "br",
+            "hr",
+            "h1",
+            "h2",
+            "h3",
+            "h4",
+            "h5",
+            "h6",
+        }
+    )
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._skip_depth = 0
+        self._parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        lower = tag.lower()
+        if lower in self._SKIP_TAGS:
+            self._skip_depth += 1
+        elif self._skip_depth == 0:
+            if lower in self._BLOCK_TAGS:
+                self._parts.append("\n")
+            elif lower in ("td", "th"):
+                self._parts.append(" | ")
+
+    def handle_endtag(self, tag: str) -> None:
+        lower = tag.lower()
+        if lower in self._SKIP_TAGS and self._skip_depth > 0:
+            self._skip_depth -= 1
+        elif self._skip_depth == 0 and lower in self._BLOCK_TAGS:
+            self._parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth == 0 and data:
+            self._parts.append(data)
+
+    def get_text(self) -> str:
+        return "".join(self._parts)
+
+
+def _extract_html_documents(
+    filename: str,
+    extension: str,
+    data: bytes,
+) -> list[LangChainDocument]:
+    """Extract readable text from HTML documents while stripping script/style blocks."""
+    decoded = _decode_text_bytes(data)
+    parser = _ReadableHTMLParser()
+    parser.feed(decoded)
+    parser.close()
+    cleaned = _clean_text(parser.get_text())
+    if not cleaned:
+        raise InvalidDocumentError("Uploaded HTML file contains no extractable text.")
+
+    return [
+        LangChainDocument(
+            page_content=cleaned,
+            metadata={"source": filename, "file_type": extension},
+        )
+    ]
+
+
+def _extract_json_documents(
+    filename: str,
+    extension: str,
+    data: bytes,
+) -> list[LangChainDocument]:
+    """Validate and format JSON content for semantic indexing."""
+    decoded = _decode_text_bytes(data)
+    try:
+        parsed = json.loads(decoded)
+    except json.JSONDecodeError as exc:
+        raise InvalidDocumentError("Could not parse the uploaded JSON file.") from exc
+
+    formatted = _clean_text(json.dumps(parsed, indent=2, ensure_ascii=False))
+    if not formatted:
+        raise InvalidDocumentError("Uploaded JSON file contains no extractable data.")
+
+    return [
+        LangChainDocument(
+            page_content=formatted,
+            metadata={"source": filename, "file_type": extension},
+        )
+    ]
+
+
 def _extract_text_documents(
     filename: str,
     extension: str,
     data: bytes,
 ) -> list[LangChainDocument]:
-    """Decode UTF-8 text or markdown bytes into a LangChain Document."""
-    try:
-        decoded = data.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise InvalidDocumentError("Text and Markdown files must be valid UTF-8.") from exc
-
+    """Decode plain text, Markdown, YAML, XML, or log bytes into a LangChain Document."""
+    decoded = _decode_text_bytes(data)
     cleaned = _clean_text(decoded)
     if not cleaned:
         raise InvalidDocumentError("Uploaded file contains no extractable text.")
@@ -193,6 +531,38 @@ def _extract_text_documents(
             },
         )
     ]
+
+
+ExtractorFn = Callable[[str, str, bytes], list[LangChainDocument]]
+
+_EXTRACTORS: dict[str, ExtractorFn] = {
+    ".pdf": _extract_pdf_documents,
+    ".docx": _extract_docx_documents,
+    ".pptx": _extract_pptx_documents,
+    ".xlsx": _extract_xlsx_documents,
+    ".csv": _extract_delimited_documents,
+    ".tsv": _extract_delimited_documents,
+    ".html": _extract_html_documents,
+    ".htm": _extract_html_documents,
+    ".json": _extract_json_documents,
+    ".txt": _extract_text_documents,
+    ".md": _extract_text_documents,
+    ".markdown": _extract_text_documents,
+    ".rst": _extract_text_documents,
+    ".xml": _extract_text_documents,
+    ".yaml": _extract_text_documents,
+    ".yml": _extract_text_documents,
+    ".log": _extract_text_documents,
+}
+
+
+def extract_documents(filename: str, extension: str, data: bytes) -> list[LangChainDocument]:
+    """Extract LangChain Document objects according to the validated file extension."""
+    ext = extension.lower()
+    extractor = _EXTRACTORS.get(ext)
+    if extractor is None:
+        raise UnsupportedFileTypeError(extension)
+    return extractor(filename, ext, data)
 
 
 def split_documents(
@@ -357,6 +727,10 @@ async def ingest_file(
 
         if extension == ".pdf":
             doc_metadata = {**doc_metadata, "page_count": len(raw_docs)}
+        elif extension == ".pptx":
+            doc_metadata = {**doc_metadata, "slide_count": len(raw_docs)}
+        elif extension == ".xlsx":
+            doc_metadata = {**doc_metadata, "sheet_count": len(raw_docs)}
 
         chunk_records = [
             DocumentChunk(

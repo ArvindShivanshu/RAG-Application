@@ -6,10 +6,19 @@ interface FormattedAnswerProps {
   isStreaming?: boolean;
 }
 
-const INLINE_REGEX =
-  /(`[^`]+`|\*\*[^*\n]+\*\*|\$(?![\s),.;:])[^$\n]*?(?<![\s\\])\$|\\\([^)\n]+\\\)|\s*\[[^\]\n]+\.(?:pdf|txt|md)\](?!\()(?:\s*[.,;:!?])?)/gi;
+export const FILE_EXT_PATTERN =
+  "(?:pdf|docx|pptx|xlsx|csv|tsv|txt|md|markdown|rst|html?|json|xml|ya?ml|log)";
 
-const CITATION_TAG_RE = /\[([^\]\n]+\.(?:pdf|txt|md))\](?!\()/gi;
+const INLINE_REGEX = new RegExp(
+  `(\`[^\`]+\`|\\*\\*[^*\\n]+\\*\\*|\\$(?![\\s),.;:])[^$\\n]*?(?<![\\s\\\\])\\$|\\\\\\([^)\\n]+\\\\\\)|\\s*\\[[^\\]\\n]+\\.${FILE_EXT_PATTERN}\\](?!\\()(?:\\s*[.,;:!?])?)`,
+  "gi"
+);
+
+const CITATION_TAG_RE = new RegExp(`\\[([^\\]\\n]+\\.${FILE_EXT_PATTERN})\\](?!\\()`, "gi");
+const CITE_TOKEN_RE = new RegExp(
+  `^(\\s*)\\[([^\\]\\n]+\\.${FILE_EXT_PATTERN})\\](?:\\s*([.,;:!?]))?$`,
+  "i"
+);
 const LIST_ITEM_RE = /^\s*(?:[-*+]|\d+\.)\s+/;
 const TABLE_DIVIDER_RE = /^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*(?::?-{2,}:?\s*\|?)?\s*$/;
 
@@ -221,7 +230,7 @@ function renderInline(text: string): ReactNode[] {
       );
     }
 
-    const citeMatch = token.match(/^(\s*)\[([^\]\n]+\.(?:pdf|txt|md))\](?:\s*([.,;:!?]))?$/i);
+    const citeMatch = token.match(CITE_TOKEN_RE);
     if (citeMatch) {
       const [, leadingWs, filename, punct] = citeMatch;
       return (

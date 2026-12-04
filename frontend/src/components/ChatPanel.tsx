@@ -15,7 +15,9 @@ import {
 } from "lucide-react";
 
 import type { UiChatEntry } from "../types/rag";
-import { FormattedAnswer } from "./FormattedAnswer";
+import { FILE_EXT_PATTERN, FormattedAnswer } from "./FormattedAnswer";
+
+const FOLLOWUP_CITATION_RE = new RegExp(`\\s*\\[[^\\]\\n]+\\.${FILE_EXT_PATTERN}\\]`, "gi");
 
 interface ChatPanelProps {
   messages: UiChatEntry[];
@@ -70,7 +72,7 @@ function extractFollowUpQuestion(content: string): {
   const cleanedLast = rawLastLine
     .replace(/^[-*]\s+/, "")
     .replace(/^\*{1,2}|\*{1,2}$/g, "")
-    .replace(/\s*\[[^\]\n]+\.(?:pdf|txt|md)\]/gi, "")
+    .replace(FOLLOWUP_CITATION_RE, "")
     .replace(/\s+([?!.,])/g, "$1")
     .trim();
   if (!/^would you like to know\b/i.test(cleanedLast)) {
@@ -261,7 +263,7 @@ export function ChatPanel({
               <p className="mt-1.5 max-w-md text-xs text-zinc-500">
                 {indexedDocCount > 0
                   ? "Ask a question directly below, or start with a quick prompt."
-                  : "Add a PDF, TXT, or Markdown file in the sidebar to begin."}
+                  : "Upload a PDF, Word, PowerPoint, Excel, CSV, TXT, or Markdown file in the sidebar to begin."}
               </p>
 
               <div className="mt-6 w-full">{renderComposer(true)}</div>

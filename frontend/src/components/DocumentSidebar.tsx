@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ClipboardPaste,
   FileCode2,
+  FileSpreadsheet,
   FileText,
   Loader2,
   MessageSquare,
@@ -57,7 +58,10 @@ function formatTimestamp(iso: string): string {
 
 function FileTypeIcon({ filename }: { filename: string }) {
   const lower = filename.toLowerCase();
-  if (lower.endsWith(".md")) {
+  if (lower.endsWith(".xlsx") || lower.endsWith(".csv") || lower.endsWith(".tsv")) {
+    return <FileSpreadsheet className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />;
+  }
+  if (/\.(?:md|markdown|html?|json|xml|ya?ml|rst|log)$/.test(lower)) {
     return <FileCode2 className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />;
   }
   return <FileText className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />;
@@ -237,7 +241,7 @@ export function DocumentSidebar({
             ref={fileInputRef}
             type="file"
             multiple
-            accept=".pdf,.txt,.md"
+            accept=".pdf,.docx,.pptx,.xlsx,.csv,.tsv,.txt,.md,.markdown,.rst,.html,.htm,.json,.xml,.yaml,.yml,.log"
             onChange={(e) => void handleFileChange(e)}
             className="hidden"
           />
@@ -245,7 +249,7 @@ export function DocumentSidebar({
             <p className="text-xs font-medium text-zinc-900 dark:text-zinc-200">
               {uploadingFiles.length > 0 ? "Uploading files…" : "Add documents"}
             </p>
-            <p className="text-[11px] text-zinc-500">Drop or paste PDF, TXT, MD</p>
+            <p className="text-[11px] text-zinc-500">Drop PDF, DOCX, PPTX, XLSX, CSV, TXT, MD</p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <button
@@ -332,7 +336,7 @@ export function DocumentSidebar({
           <div className="rounded-[var(--rb-r-md)] border border-dashed border-zinc-200 bg-white/60 px-3 py-5 text-center dark:border-white/[0.08] dark:bg-transparent">
             <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">No sources in this chat</p>
             <p className="mt-1 text-[11px] text-zinc-500">
-              Upload PDF, TXT, or Markdown files above.
+              Upload PDF, Word, PowerPoint, Excel, CSV, TXT, or Markdown files above.
             </p>
           </div>
         ) : (

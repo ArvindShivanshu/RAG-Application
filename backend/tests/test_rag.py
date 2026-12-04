@@ -660,6 +660,15 @@ def test_normalize_rag_answer_dedupes_repeated_paragraph_and_bullet_citations() 
         "- Deploys via Compose [b.pdf]."
     )
 
+    office_citations = (
+        "Summary sentence one. [deck.pptx] Summary sentence two. [deck.pptx]\n\n"
+        "Would you like to know about the budget [budget.xlsx]?"
+    )
+    assert _normalize_rag_answer(office_citations) == (
+        "Summary sentence one. Summary sentence two. [deck.pptx]\n\n"
+        "Would you like to know about the budget?"
+    )
+
 
 def test_normalize_rag_answer_moves_table_citations_below_table() -> None:
     raw = (

@@ -64,9 +64,13 @@ _FOLLOWUP_CUE_RE = re.compile(
     re.IGNORECASE,
 )
 
+_DOC_EXT_PATTERN = (
+    r"(?:pdf|docx|pptx|xlsx|csv|tsv|txt|md|markdown|rst|html?|json|xml|ya?ml|log)"
+)
 _DOC_NOUN_PATTERN = (
-    r"(?:docs?|documents?|files?|pdfs?|txt|markdown|md|text|notes?|"
-    r"reports?|papers?|decks?|guides?|manuals?)"
+    r"(?:docs?|documents?|files?|pdfs?|docx|pptx|xlsx|csvs?|txt|markdown|md|text|"
+    r"notes?|reports?|papers?|decks?|slides?|presentations?|spreadsheets?|sheets?|"
+    r"workbooks?|tables?|guides?|manuals?)"
 )
 _DOC_DEMO_PATTERN = r"(?:this|the|these|those)"
 _DOC_OVERVIEW_RE = re.compile(
@@ -82,7 +86,7 @@ _DOC_OVERVIEW_RE = re.compile(
     rf")",
     re.IGNORECASE,
 )
-_CITATION_TAG_RE = re.compile(r"\[([^\]\n]+\.(?:pdf|txt|md))\](?!\()", re.IGNORECASE)
+_CITATION_TAG_RE = re.compile(rf"\[([^\]\n]+\.{_DOC_EXT_PATTERN})\](?!\()", re.IGNORECASE)
 _LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+")
 _TABLE_DIVIDER_RE = re.compile(
     r"^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*(?::?-{2,}:?\s*\|?)?\s*$"
@@ -123,7 +127,12 @@ def _strip_followup_tail(text: str) -> str:
         re.IGNORECASE,
     ):
         lines = lines[:-1]
-    cleaned = re.sub(r"\[[^\]\n]+\.(?:pdf|txt|md)\]", "", " ".join(lines), flags=re.IGNORECASE)
+    cleaned = re.sub(
+        rf"\[[^\]\n]+\.{_DOC_EXT_PATTERN}\]",
+        "",
+        " ".join(lines),
+        flags=re.IGNORECASE,
+    )
     return re.sub(r"\s+", " ", cleaned).strip()
 
 
@@ -142,7 +151,12 @@ def _extract_offered_followup(chat_history: Sequence[ChatMessage]) -> str | None
     match = re.match(r"^would you like to know\s+(.+)$", tail, re.IGNORECASE)
     if not match:
         return None
-    topic = re.sub(r"\s*\[[^\]\n]+\.(?:pdf|txt|md)\]", "", match.group(1), flags=re.IGNORECASE)
+    topic = re.sub(
+        rf"\s*\[[^\]\n]+\.{_DOC_EXT_PATTERN}\]",
+        "",
+        match.group(1),
+        flags=re.IGNORECASE,
+    )
     topic = topic.rstrip("?.! ").strip()
     return f"Tell me {topic}." if topic else None
 
@@ -383,10 +397,16 @@ def _format_context(chunks: Sequence[RetrievedChunk]) -> str:
     """Format retrieved chunks with explicit filename and chunk/page citations."""
     blocks: list[str] = []
     for idx, chunk in enumerate(chunks, start=1):
-        page = chunk.source_metadata.get("page")
-        page_label = f" | Page: {page}" if page is not None else ""
+        location_parts: list[str] = []
+        if (page := chunk.source_metadata.get("page")) is not None:
+            location_parts.append(f" | Page: {page}")
+        if (slide := chunk.source_metadata.get("slide")) is not None:
+            location_parts.append(f" | Slide: {slide}")
+        if (sheet := chunk.source_metadata.get("sheet")) is not None:
+            location_parts.append(f" | Sheet: {sheet}")
+        location_label = "".join(location_parts)
         header = (
-            f"[Source {idx} | Filename: {chunk.filename}{page_label}"
+            f"[Source {idx} | Filename: {chunk.filename}{location_label}"
             f" | Chunk: {chunk.chunk_index}]"
         )
         blocks.append(f"{header}\n{chunk.content}")
@@ -574,7 +594,7 @@ def _normalize_rag_answer(raw_answer: str) -> str:
         last_line = lines[last_idx].strip()
         if re.match(r"^(?:[-*]\s*)?\*{0,2}would you like to know\b", last_line, re.IGNORECASE):
             cleaned = re.sub(
-                r"\s*\[[^\]\n]+\.(?:pdf|txt|md)\]", "", last_line, flags=re.IGNORECASE
+                rf"\s*\[[^\]\n]+\.{_DOC_EXT_PATTERN}\]", "", last_line, flags=re.IGNORECASE
             ).strip()
             cleaned = re.sub(r"\s+([?!.,])", r"\1", cleaned)
             lines[last_idx] = cleaned

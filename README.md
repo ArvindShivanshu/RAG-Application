@@ -2,7 +2,7 @@
 
 A production-ready, Dockerized Retrieval-Augmented Generation (RAG) chatbot and knowledge-base assistant built with **React + TypeScript + Tailwind CSS**, **FastAPI**, **LangChain**, **pypdf**, **SQLAlchemy 2.0 (async)**, and **PostgreSQL 16 + pgvector**.
 
-Upload **PDF, TXT, or Markdown** files, scope conversations per chat using pinned documents, stream strictly grounded answers with inline source citations, render tables and KaTeX formulas cleanly, and integrate the backend directly into business workflows via REST or Server-Sent Events (SSE).
+Upload **PDF, Word (`.docx`), PowerPoint (`.pptx`), Excel (`.xlsx`), CSV/TSV, HTML, JSON, YAML, XML, TXT, or Markdown** files, scope conversations per chat using pinned documents, stream strictly grounded answers with inline source citations, render tables and KaTeX formulas cleanly, and integrate the backend directly into business workflows via REST or Server-Sent Events (SSE).
 
 ---
 
@@ -12,7 +12,7 @@ Upload **PDF, TXT, or Markdown** files, scope conversations per chat using pinne
 
 ![Workspace walkthrough showing upload dropzone, clipboard paste button, and chat-scoped pinned sources](./docs/images/01-upload-and-ask.png)
 
-1. **Drop, upload, or paste clipboard text as a source** — Click **`+`** or drag-and-drop `.pdf`, `.txt`, or `.md` files (up to `25 MB` each), or click the clipboard button next to **`+`** to turn copied text or files into an indexed knowledge source.
+1. **Drop, upload, or paste clipboard text as a source** — Click **`+`** or drag-and-drop supported files (`.pdf`, `.docx`, `.pptx`, `.xlsx`, `.csv`, `.tsv`, `.txt`, `.md`, `.markdown`, `.rst`, `.html`, `.htm`, `.json`, `.xml`, `.yaml`, `.yml`, `.log`, up to `25 MB` each), or click the clipboard button next to **`+`** to turn copied text or files into an indexed knowledge source.
 2. **Scope searches via `Pinned sources`** — Each chat tracks its own `document_ids`. Retrieval and Q&A look only at the sources currently pinned to that thread (remove individual files or click **Clear** for a clean slate).
 
 ---
@@ -142,7 +142,7 @@ All settings are loaded from `.env` via `backend/app/config.py`:
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `GET` | `/api/health` (and `/`) | Service health, PostgreSQL + `pgvector` version, active provider configuration status |
-| `POST` | `/api/ingest/upload` | Multipart file upload (`.pdf`, `.txt`, `.md`); extracts text, splits chunks, embeds, stores vectors |
+| `POST` | `/api/ingest/upload` | Multipart file upload (`.pdf`, `.docx`, `.pptx`, `.xlsx`, `.csv`, `.tsv`, `.html`, `.json`, `.yaml`, `.xml`, `.txt`, `.md`, `.rst`, `.log`); extracts text/tables, chunks, embeds, stores vectors |
 | `GET` | `/api/ingest/documents` | Lists uploaded documents (`limit`, `offset`, `status`, `chunk_count`, metadata) |
 | `DELETE` | `/api/ingest/documents/{document_id}` | Deletes a single document and cascades chunk deletion |
 | `DELETE` | `/api/ingest/documents` | Clears all documents and chunks from PostgreSQL |
@@ -176,7 +176,7 @@ All settings are loaded from `.env` via `backend/app/config.py`:
 │   │   ├── database.py          # Async SQLAlchemy engine, pgvector extension & schema setup
 │   │   ├── models.py            # Document & DocumentChunk (Vector(1536)) ORM models
 │   │   ├── schemas.py           # Pydantic request/response schemas
-│   │   ├── ingestion_service.py # .pdf/.txt/.md extraction, chunking, batching & TPM retry
+│   │   ├── ingestion_service.py # Multi-format extraction (PDF/Office/CSV/HTML/text), chunking & TPM retry
 │   │   ├── rag_service.py       # Query rewriting, pgvector retrieval, strict prompting & streaming
 │   │   ├── openai_errors.py     # Shared error formatting helpers
 │   │   ├── routers/

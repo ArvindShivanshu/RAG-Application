@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import io
 import uuid
 from datetime import UTC, datetime
 from typing import Any
 
+import docx
 import httpx
 import openai
+import openpyxl
+import pptx
 import pytest
 from fastapi.testclient import TestClient
 from google.genai import errors as genai_errors
@@ -419,3 +423,81 @@ async def test_generate_embeddings_fails_immediately_on_permanent_quota() -> Non
 
     assert client.calls == 1
     assert sleep_delays == []
+
+
+def test_extract_documents_supports_docx_pptx_xlsx_csv_html_and_json() -> None:
+    word_doc = docx.Document()
+    word_doc.add_heading("Service Policy", level=1)
+    word_doc.add_paragraph("Standard SLA applies.")
+    word_table = word_doc.add_table(rows=2, cols=2)
+    word_table.cell(0, 0).text = "Tier"
+    word_table.cell(0, 1).text = "SLA"
+    word_table.cell(1, 0).text = "Enterprise"
+    word_table.cell(1, 1).text = "30m"
+    docx_buf = io.BytesIO()
+    word_doc.save(docx_buf)
+
+    docx_docs = extract_documents("policy.docx", ".docx", docx_buf.getvalue())
+    assert len(docx_docs) == 1
+    assert "Service Policy" in docx_docs[0].page_content
+    assert "| Tier | SLA |" in docx_docs[0].page_content
+    assert "| Enterprise | 30m |" in docx_docs[0].page_content
+    assert docx_docs[0].metadata == {"source": "policy.docx", "file_type": ".docx"}
+
+    deck = pptx.Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[1])
+    assert slide.shapes.title is not None
+    slide.shapes.title.text = "Q4 Roadmap"
+    slide.notes_slide.notes_text_frame.text = "Target launch in December."
+    pptx_buf = io.BytesIO()
+    deck.save(pptx_buf)
+
+    pptx_docs = extract_documents("roadmap.pptx", ".pptx", pptx_buf.getvalue())
+    assert len(pptx_docs) == 1
+    assert "Q4 Roadmap" in pptx_docs[0].page_content
+    assert "Target launch in December." in pptx_docs[0].page_content
+    assert pptx_docs[0].metadata == {"source": "roadmap.pptx", "file_type": ".pptx", "slide": 1}
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    assert ws is not None
+    ws.title = "Plans"
+    ws.append(["Plan", "Price"])
+    ws.append(["Pro", "$49"])
+    xlsx_buf = io.BytesIO()
+    wb.save(xlsx_buf)
+
+    xlsx_docs = extract_documents("pricing.xlsx", ".xlsx", xlsx_buf.getvalue())
+    assert len(xlsx_docs) == 1
+    assert "## Sheet: Plans" in xlsx_docs[0].page_content
+    assert "| Pro | $49 |" in xlsx_docs[0].page_content
+    assert xlsx_docs[0].metadata == {
+        "source": "pricing.xlsx",
+        "file_type": ".xlsx",
+        "sheet": "Plans",
+    }
+
+    csv_docs = extract_documents("users.csv", ".csv", b"name,role\nAlice,Admin\n")
+    assert "| name | role |" in csv_docs[0].page_content
+    assert "| Alice | Admin |" in csv_docs[0].page_content
+
+    html_docs = extract_documents(
+        "guide.html",
+        ".html",
+        b"<html><script>alert(1)</script><body><h1>Guide</h1><p>Welcome.</p></body></html>",
+    )
+    assert "alert(1)" not in html_docs[0].page_content
+    assert "Guide" in html_docs[0].page_content
+    assert "Welcome." in html_docs[0].page_content
+
+    json_docs = extract_documents("config.json", ".json", b'{"service":"rag","port":8000}')
+    assert '"service": "rag"' in json_docs[0].page_content
+
+    with pytest.raises(InvalidDocumentError):
+        extract_documents("broken.docx", ".docx", b"not-a-docx")
+    with pytest.raises(InvalidDocumentError):
+        extract_documents("broken.pptx", ".pptx", b"not-a-pptx")
+    with pytest.raises(InvalidDocumentError):
+        extract_documents("broken.json", ".json", b"{bad json")
+    with pytest.raises(UnsupportedFileTypeError, match=r"\.docx"):
+        validate_upload_metadata("legacy.doc", 512)

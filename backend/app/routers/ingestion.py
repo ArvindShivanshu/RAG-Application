@@ -47,7 +47,7 @@ async def _read_upload_bounded(upload: UploadFile, max_bytes: int) -> bytes:
     "/upload",
     response_model=DocumentRead,
     status_code=status.HTTP_201_CREATED,
-    summary="Upload and index a document (.pdf, .txt, or .md)",
+    summary="Upload and index a document (.pdf, .docx, .pptx, .xlsx, .csv, .txt, .md, ...)",
 )
 async def upload_document(
     file: Annotated[UploadFile, File(...)],
