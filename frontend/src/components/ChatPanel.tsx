@@ -98,6 +98,8 @@ interface ChatPanelProps {
   onStopStreaming: () => void;
   onNewChat: () => void;
   onCreateShareUrl?: (messageId?: string) => Promise<string | null>;
+  onUploadFiles?: (files: FileList | File[]) => Promise<void>;
+  isUploading?: boolean;
   isSharedView?: boolean;
   onExitSharedView?: () => void;
 }
@@ -181,6 +183,8 @@ export function ChatPanel({
   onStopStreaming,
   onNewChat,
   onCreateShareUrl,
+  onUploadFiles,
+  isUploading = false,
   isSharedView = false,
   onExitSharedView,
 }: ChatPanelProps) {
@@ -194,6 +198,7 @@ export function ChatPanel({
   }>({ open: false, messageId: null });
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const docInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const el = scrollContainerRef.current;
@@ -526,15 +531,47 @@ export function ChatPanel({
                   : "Upload a PDF, Word, PowerPoint, Excel, CSV, TXT, or Markdown file to begin."}
               </p>
 
-              {onOpenSidebar && indexedDocCount === 0 && (
-                <button
-                  type="button"
-                  onClick={onOpenSidebar}
-                  className="mt-3.5 inline-flex items-center gap-1.5 rounded-[var(--rb-r-md)] border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-800 transition hover:bg-zinc-100 md:hidden dark:border-white/[0.10] dark:bg-white/[0.04] dark:text-zinc-200 dark:hover:bg-white/[0.08]"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  {sidebarDocCount > 0 ? "Sources & chat history" : "Add documents"}
-                </button>
+              {indexedDocCount === 0 && (onUploadFiles || onOpenSidebar) && (
+                <>
+                  {onUploadFiles && (
+                    <input
+                      ref={docInputRef}
+                      type="file"
+                      multiple
+                      accept=".pdf,.docx,.pptx,.xlsx,.csv,.tsv,.txt,.md,.markdown,.rst,.html,.htm,.json,.xml,.yaml,.yml,.log"
+                      onChange={(e) => {
+                        if (e.target.files) void onUploadFiles(e.target.files);
+                        e.target.value = "";
+                      }}
+                      className="hidden"
+                    />
+                  )}
+                  <button
+                    type="button"
+                    disabled={isUploading}
+                    onClick={() => {
+                      if (sidebarDocCount > 0 && onOpenSidebar) {
+                        onOpenSidebar();
+                      } else if (onUploadFiles) {
+                        docInputRef.current?.click();
+                      } else {
+                        onOpenSidebar?.();
+                      }
+                    }}
+                    className="mt-3.5 inline-flex items-center gap-1.5 rounded-[var(--rb-r-md)] border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-800 transition hover:bg-zinc-100 disabled:opacity-60 md:hidden dark:border-white/[0.10] dark:bg-white/[0.04] dark:text-zinc-200 dark:hover:bg-white/[0.08]"
+                  >
+                    {isUploading ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5" />
+                    )}
+                    {isUploading
+                      ? "Uploading…"
+                      : sidebarDocCount > 0
+                        ? "Sources & chat history"
+                        : "Add documents"}
+                  </button>
+                </>
               )}
 
               <div className="mt-5 w-full sm:mt-6">{renderComposer(true)}</div>

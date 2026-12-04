@@ -1065,6 +1065,8 @@ export function App() {
         onStopStreaming={handleStopStreaming}
         onNewChat={handleNewChat}
         onCreateShareUrl={handleCreateShareUrl}
+        onUploadFiles={handleUploadFiles}
+        isUploading={uploadingFiles.length > 0}
       />
     </div>
   );
