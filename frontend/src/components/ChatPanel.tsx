@@ -83,6 +83,33 @@ function toSpeakableText(markdown: string): string {
     .trim();
 }
 
+const SEARCHING_PHRASES = [
+  "Searching knowledge base…",
+  "Scanning relevant sections…",
+  "Matching source excerpts…",
+];
+
+const GENERATING_PHRASES = [
+  "Analyzing context…",
+  "Reasoning over sources…",
+  "Synthesizing answer…",
+];
+
+function ThinkingStatus({ stage }: { stage?: "searching" | "generating" }) {
+  const phrases = stage === "generating" ? GENERATING_PHRASES : SEARCHING_PHRASES;
+  const [idx, setIdx] = useState(0);
+
+  useEffect(() => {
+    setIdx(0);
+    const timer = window.setInterval(() => {
+      setIdx((prev) => (prev + 1) % phrases.length);
+    }, 1700);
+    return () => window.clearInterval(timer);
+  }, [stage, phrases.length]);
+
+  return <ShinyText text={phrases[idx]} />;
+}
+
 interface ChatPanelProps {
   chatTitle: string;
   messages: UiChatEntry[];
@@ -630,13 +657,7 @@ export function ChatPanel({
                         {entry.isStreaming && entry.content.length === 0 ? (
                           <div className="flex items-center gap-2 py-1 text-xs text-zinc-500 dark:text-zinc-400">
                             <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-500 dark:text-zinc-400" />
-                            <ShinyText
-                              text={
-                                entry.stage === "generating"
-                                  ? "Writing response…"
-                                  : "Searching sources…"
-                              }
-                            />
+                            <ThinkingStatus stage={entry.stage} />
                           </div>
                         ) : (
                           <>
