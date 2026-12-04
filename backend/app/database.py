@@ -123,8 +123,8 @@ async def check_db_health(target_engine: AsyncEngine | None = None) -> DatabaseH
                 pgvector_enabled=version is not None,
                 pgvector_version=str(version) if version is not None else None,
             )
-    except (SQLAlchemyError, OSError) as exc:
-        logger.warning("Database health check failed (%s)", type(exc).__name__)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Database health check failed (%s: %s)", type(exc).__name__, exc)
         return DatabaseHealth(
             connected=False,
             pgvector_enabled=False,

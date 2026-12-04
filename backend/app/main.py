@@ -10,7 +10,6 @@ from typing import Any
 from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import settings
 from app.database import check_db_health, close_db, init_db
@@ -30,10 +29,11 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     logger.info("Starting %s (%s)", settings.app_name, settings.environment)
     try:
         await init_db()
-    except (SQLAlchemyError, OSError) as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.warning(
-            "Startup database initialization deferred (%s) for %s",
+            "Startup database initialization deferred (%s: %s) for %s",
             type(exc).__name__,
+            exc,
             settings.masked_database_url,
         )
     try:
