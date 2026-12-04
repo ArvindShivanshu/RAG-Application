@@ -19,7 +19,7 @@ import {
 
 import type { ImageAttachment, UiChatEntry } from "../types/rag";
 import { FILE_EXT_PATTERN, FormattedAnswer } from "./FormattedAnswer";
-import { BlurText, ShinyText, SpotlightCard } from "./InteractiveEffects";
+import { BlurText, CountUp, ShinyText, SpotlightCard, StarBorder } from "./InteractiveEffects";
 
 const MAX_ATTACHED_IMAGES = 4;
 const MAX_IMAGE_DIM = 1600;
@@ -236,12 +236,11 @@ export function ChatPanel({
   };
 
   const renderComposer = (compactMargin = false) => (
-    <form
-      onSubmit={handleSubmit}
-      className={`w-full rounded-[var(--rb-r-xl)] border border-zinc-200 bg-white px-3.5 py-2.5 shadow-xs transition-colors focus-within:border-zinc-400 dark:border-white/[0.10] dark:bg-[#111113] dark:shadow-none dark:focus-within:border-white/25 ${
-        compactMargin ? "" : "mx-auto max-w-3xl"
-      }`}
-    >
+    <StarBorder className={`w-full ${compactMargin ? "" : "mx-auto max-w-3xl"}`}>
+      <form
+        onSubmit={handleSubmit}
+        className="w-full rounded-[calc(var(--rb-r-xl)-1px)] border border-zinc-200 bg-white px-3.5 py-2.5 shadow-xs transition-colors focus-within:border-zinc-400 dark:border-white/[0.10] dark:bg-[#111113] dark:shadow-none dark:focus-within:border-white/25"
+      >
       {pendingImages.length > 0 && (
         <div className="mb-2 flex flex-wrap gap-2">
           {pendingImages.map((img) => (
@@ -350,7 +349,8 @@ export function ChatPanel({
           </button>
         )}
       </div>
-    </form>
+      </form>
+    </StarBorder>
   );
 
   return (
@@ -384,7 +384,7 @@ export function ChatPanel({
               {chatTitle || "New chat"}
             </h2>
             <span className="shrink-0 text-[11px] text-zinc-500 sm:text-xs">
-              {indexedDocCount}{" "}
+              <CountUp to={indexedDocCount} className="tabular-nums" />{" "}
               <span className="sm:hidden">{indexedDocCount === 1 ? "doc" : "docs"}</span>
               <span className="hidden sm:inline">
                 document{indexedDocCount === 1 ? "" : "s"}

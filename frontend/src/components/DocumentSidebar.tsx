@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 
 import type { ChatSession, DocumentRecord, HealthStatus } from "../types/rag";
+import { CountUp } from "./InteractiveEffects";
 import { UploadDropPill, type UploadProgressState } from "./UploadDropPill";
 
 const DEFAULT_SIDEBAR_WIDTH = 320;
@@ -385,7 +386,7 @@ export function DocumentSidebar({
           <div className="flex items-center gap-2 text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
             <span>Pinned sources</span>
             <span className="rounded-[var(--rb-r-xs)] bg-zinc-200/80 px-1.5 py-0.5 font-mono text-[10px] text-zinc-800 dark:bg-white/[0.06] dark:text-zinc-300">
-              {documents.length}
+              <CountUp to={documents.length} className="tabular-nums" />
             </span>
           </div>
 

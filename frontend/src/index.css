@@ -200,6 +200,39 @@ body {
   );
 }
 
+@property --rb-star-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes rb-star-spin {
+  to {
+    --rb-star-angle: 360deg;
+  }
+}
+
+.rb-star-border {
+  background: conic-gradient(
+    from var(--rb-star-angle),
+    transparent 0deg,
+    transparent 285deg,
+    rgba(113, 113, 122, 0.45) 330deg,
+    transparent 360deg
+  );
+  animation: rb-star-spin 5.5s linear infinite;
+}
+
+.dark .rb-star-border {
+  background: conic-gradient(
+    from var(--rb-star-angle),
+    transparent 0deg,
+    transparent 280deg,
+    rgba(255, 255, 255, 0.35) 330deg,
+    transparent 360deg
+  );
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
