@@ -438,6 +438,29 @@ function parseMarkdownProseSegment(segment: string, blocks: BlockNode[]): void {
   }
 }
 
+function inferWidgetKindFromJson(data: Record<string, unknown>): WidgetFenceKind | null {
+  if (Array.isArray(data.layers) || (Array.isArray(data.nodes) && Array.isArray(data.edges))) {
+    return "diagram";
+  }
+  if (Array.isArray(data.inputs) && Array.isArray(data.outputs)) {
+    return "calculator";
+  }
+  if (Array.isArray(data.series) && Array.isArray(data.labels)) {
+    return "chart";
+  }
+  if (Array.isArray(data.phases)) {
+    return "timeline";
+  }
+  if (Array.isArray(data.items) && data.items.length > 0) {
+    const first = data.items[0];
+    if (first && typeof first === "object" && ("number" in first || "badge" in first)) {
+      return "cards";
+    }
+    return "checklist";
+  }
+  return null;
+}
+
 function parseBlocks(text: string, isStreaming = false): BlockNode[] {
   const normalized = text.replace(/\r\n/g, "\n");
   const segments = normalized.split(/(```[\s\S]*?```)/g);
@@ -449,7 +472,7 @@ function parseBlocks(text: string, isStreaming = false): BlockNode[] {
 
     if (segment.startsWith("```") && segment.endsWith("```")) {
       const rawInner = segment.slice(3, -3);
-      const langMatch = rawInner.match(/^([a-zA-Z0-9_-]+)\s*:?\s*\n?([\s\S]*)$/);
+      const langMatch = rawInner.match(/^([a-zA-Z0-9_-]+)\s*:?\s*(?:\n|\s+(?=\{))([\s\S]*)$/);
       const lang = langMatch?.[1]?.toLowerCase() ?? "";
       const body = langMatch ? langMatch[2] : rawInner;
 
@@ -459,6 +482,19 @@ function parseBlocks(text: string, isStreaming = false): BlockNode[] {
           blocks.push({
             kind: "widget",
             widgetType: lang as WidgetFenceKind,
+            data: parsedWidget,
+          });
+          continue;
+        }
+      }
+
+      if (!lang || lang === "json" || lang === "widget") {
+        const parsedWidget = tryParseWidgetJson(body);
+        const inferredKind = parsedWidget ? inferWidgetKindFromJson(parsedWidget) : null;
+        if (parsedWidget && inferredKind) {
+          blocks.push({
+            kind: "widget",
+            widgetType: inferredKind,
             data: parsedWidget,
           });
           continue;
@@ -478,11 +514,14 @@ function parseBlocks(text: string, isStreaming = false): BlockNode[] {
         const tailFence = segment.slice(openFenceIdx + 3);
         const langMatch = tailFence.match(/^([a-zA-Z0-9_-]+)/);
         const lang = langMatch?.[1]?.toLowerCase() ?? "";
-        if (WIDGET_FENCE_KINDS.has(lang)) {
+        const looksLikeJsonWidget =
+          (!lang || lang === "json" || lang === "widget") &&
+          /^\s*(?:json|widget)?\s*\n?\s*\{/i.test(tailFence);
+        if (WIDGET_FENCE_KINDS.has(lang) || looksLikeJsonWidget) {
           if (beforeFence.trim()) {
             parseMarkdownProseSegment(beforeFence, blocks);
           }
-          blocks.push({ kind: "widget_loading", widgetType: lang });
+          blocks.push({ kind: "widget_loading", widgetType: WIDGET_FENCE_KINDS.has(lang) ? lang : "diagram" });
           continue;
         }
       }

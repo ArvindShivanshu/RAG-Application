@@ -455,6 +455,76 @@ interface CalcOutput {
   accent?: string;
 }
 
+type WidgetAccent = "blue" | "indigo" | "emerald" | "amber" | "violet" | "rose";
+
+const ACCENT_CLASSES: Record<
+  WidgetAccent,
+  { text: string; bar: string; thumb: string; softBg: string }
+> = {
+  blue: {
+    text: "text-blue-600 dark:text-blue-400",
+    bar: "#2563eb",
+    thumb: "accent-blue-600 dark:accent-blue-400",
+    softBg: "bg-blue-500/10",
+  },
+  indigo: {
+    text: "text-indigo-600 dark:text-indigo-400",
+    bar: "#4f46e5",
+    thumb: "accent-indigo-600 dark:accent-indigo-400",
+    softBg: "bg-indigo-500/10",
+  },
+  emerald: {
+    text: "text-emerald-600 dark:text-emerald-400",
+    bar: "#059669",
+    thumb: "accent-emerald-600 dark:accent-emerald-400",
+    softBg: "bg-emerald-500/10",
+  },
+  amber: {
+    text: "text-amber-600 dark:text-amber-400",
+    bar: "#d97706",
+    thumb: "accent-amber-600 dark:accent-amber-400",
+    softBg: "bg-amber-500/10",
+  },
+  violet: {
+    text: "text-violet-600 dark:text-violet-400",
+    bar: "#7c3aed",
+    thumb: "accent-violet-600 dark:accent-violet-400",
+    softBg: "bg-violet-500/10",
+  },
+  rose: {
+    text: "text-rose-600 dark:text-rose-400",
+    bar: "#e11d48",
+    thumb: "accent-rose-600 dark:accent-rose-400",
+    softBg: "bg-rose-500/10",
+  },
+};
+
+function resolveWidgetAccent(requested: unknown, contextText: string): WidgetAccent {
+  if (typeof requested === "string") {
+    const norm = requested.trim().toLowerCase();
+    if (norm in ACCENT_CLASSES) {
+      return norm as WidgetAccent;
+    }
+  }
+  const lower = contextText.toLowerCase();
+  if (/\b(carbon|co2|emission|eco|sustainab|green|climate|renewable|solar|watt|kwh|revenue|profit)\b/.test(lower)) {
+    return "emerald";
+  }
+  if (/\b(disruption|risk|alert|warning|fault|overload|failure|delay)\b/.test(lower)) {
+    return "amber";
+  }
+  if (/\b(academic|timetable|schedule|student|teacher|faculty|classroom|curriculum|governance|ieee)\b/.test(lower)) {
+    return "indigo";
+  }
+  if (/\b(ai|neural|model|ml|inference|llm|intelligence|recommend)\b/.test(lower)) {
+    return "violet";
+  }
+  if (/\b(health|medical|clinical|patient|security|threat|breach)\b/.test(lower)) {
+    return "rose";
+  }
+  return "blue";
+}
+
 function CalculatorWidget({ data }: { data: Record<string, unknown> }) {
   const title = typeof data.title === "string" ? data.title : "Interactive Calculator";
   const badge = typeof data.badge === "string" ? data.badge : "Interactive prototype";
@@ -508,13 +578,20 @@ function CalculatorWidget({ data }: { data: Record<string, unknown> }) {
   if (inputs.length === 0 || outputs.length === 0) return null;
 
   const isModified = inputs.some((inp) => values[inp.id] !== inp.defaultValue);
+  const contextStr = `${title} ${outputs.map((o) => o.label).join(" ")} ${inputs.map((i) => i.label).join(" ")}`;
+  const widgetAccent = resolveWidgetAccent(data.accent ?? data.theme, contextStr);
+  const widgetTheme = ACCENT_CLASSES[widgetAccent];
 
   return (
-    <div className="rounded-[var(--rb-r-lg)] border border-zinc-200 bg-white p-4 dark:border-white/[0.10] dark:bg-[#141417]">
+    <div className="rounded-[var(--rb-r-lg)] border border-zinc-200/90 bg-white p-4 shadow-[0_1px_4px_rgba(0,0,0,0.03)] dark:border-white/[0.10] dark:bg-[#141417]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Calculator className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-          <h5 className="text-sm font-semibold text-zinc-950 dark:text-zinc-100">{title}</h5>
+          <span className={`flex h-6 w-6 items-center justify-center rounded-md ${widgetTheme.softBg}`}>
+            <Calculator className={`h-3.5 w-3.5 ${widgetTheme.text}`} />
+          </span>
+          <h5 className="text-sm font-semibold tracking-[-0.01em] text-zinc-950 dark:text-zinc-100">
+            {title}
+          </h5>
         </div>
         <div className="flex items-center gap-2">
           {isModified && (
@@ -528,13 +605,15 @@ function CalculatorWidget({ data }: { data: Record<string, unknown> }) {
               Reset
             </button>
           )}
-          <span className="text-[11px] text-zinc-500 dark:text-zinc-400">{badge}</span>
+          <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-600 dark:bg-white/[0.06] dark:text-zinc-400">
+            {badge}
+          </span>
         </div>
       </div>
 
       <div
-        className={`mt-3.5 grid gap-3 border-b border-zinc-200 pb-3.5 dark:border-white/[0.08] ${
-          outputs.length === 1 ? "grid-cols-1" : "grid-cols-2"
+        className={`mt-4 grid gap-4 border-b border-zinc-200/80 pb-4 dark:border-white/[0.08] ${
+          outputs.length === 1 ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2"
         }`}
       >
         {outputs.map((out, idx) => {
@@ -546,36 +625,44 @@ function CalculatorWidget({ data }: { data: Record<string, unknown> }) {
                   minimumFractionDigits: out.decimals,
                   maximumFractionDigits: out.decimals,
                 });
-          const isEmerald = out.accent === "emerald" || (outputs.length > 1 && idx === 1);
+          const outAccentKey =
+            out.accent && out.accent in ACCENT_CLASSES
+              ? (out.accent as WidgetAccent)
+              : idx === outputs.length - 1
+                ? widgetAccent
+                : null;
+          const outColorClass = outAccentKey
+            ? ACCENT_CLASSES[outAccentKey].text
+            : "text-zinc-950 dark:text-zinc-100";
           return (
             <div key={idx} className="min-w-0">
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">{out.label}</p>
+              <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">{out.label}</p>
               <p
-                className={`mt-0.5 truncate font-mono text-lg font-semibold tabular-nums sm:text-xl ${
-                  isEmerald
-                    ? "text-emerald-600 dark:text-emerald-400"
-                    : "text-zinc-950 dark:text-zinc-100"
-                }`}
+                className={`mt-1 truncate text-xl font-semibold tracking-[-0.02em] tabular-nums sm:text-2xl ${outColorClass}`}
               >
                 {formatted}
                 {out.unit ? ` ${out.unit}` : ""}
               </p>
               {out.sublabel && (
-                <p className="mt-0.5 text-[11px] text-zinc-500">{out.sublabel}</p>
+                <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                  {out.sublabel}
+                </p>
               )}
             </div>
           );
         })}
       </div>
 
-      <div className="mt-3.5 space-y-3">
+      <div className="mt-4 space-y-3.5">
         {inputs.map((inp) => {
           const currentVal = values[inp.id] ?? inp.defaultValue;
+          const span = Math.max(1e-9, inp.max - inp.min);
+          const pct = Math.min(100, Math.max(0, ((currentVal - inp.min) / span) * 100));
           return (
             <label key={inp.id} className="block space-y-1.5">
               <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="text-zinc-700 dark:text-zinc-300">{inp.label}</span>
-                <span className="font-mono font-medium tabular-nums text-zinc-950 dark:text-zinc-100">
+                <span className="font-medium text-zinc-700 dark:text-zinc-300">{inp.label}</span>
+                <span className="font-semibold tabular-nums text-zinc-950 dark:text-zinc-100">
                   {Number.isInteger(inp.step) ? currentVal : currentVal.toFixed(2)}
                   {inp.unit ? ` ${inp.unit}` : ""}
                 </span>
@@ -591,7 +678,10 @@ function CalculatorWidget({ data }: { data: Record<string, unknown> }) {
                   setValues((prev) => ({ ...prev, [inp.id]: next }));
                 }}
                 aria-label={inp.label}
-                className="h-2 w-full cursor-pointer appearance-none rounded-full bg-zinc-200 accent-zinc-950 dark:bg-white/[0.12] dark:accent-white"
+                style={{
+                  background: `linear-gradient(to right, ${widgetTheme.bar} 0%, ${widgetTheme.bar} ${pct}%, rgba(161,161,170,0.28) ${pct}%, rgba(161,161,170,0.28) 100%)`,
+                }}
+                className={`h-1.5 w-full cursor-pointer appearance-none rounded-full ${widgetTheme.thumb}`}
               />
             </label>
           );
