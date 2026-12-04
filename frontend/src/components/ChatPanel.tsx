@@ -28,6 +28,7 @@ interface ChatPanelProps {
   indexedDocCount: number;
   sidebarDocCount?: number;
   hasSidebarAlert?: boolean;
+  showDesktopSidebarToggle?: boolean;
   theme: "light" | "dark";
   onToggleTheme: () => void;
   onOpenSidebar?: () => void;
@@ -107,6 +108,7 @@ export function ChatPanel({
   indexedDocCount,
   sidebarDocCount = 0,
   hasSidebarAlert = false,
+  showDesktopSidebarToggle = false,
   theme,
   onToggleTheme,
   onOpenSidebar,
@@ -227,8 +229,10 @@ export function ChatPanel({
               type="button"
               onClick={onOpenSidebar}
               aria-label="Open sources and chat history sidebar"
-              title="Sources & chat history"
-              className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 md:hidden dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
+              title="Open sidebar"
+              className={`relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:bg-white/[0.08] dark:hover:text-white ${
+                showDesktopSidebarToggle ? "" : "md:hidden"
+              }`}
             >
               <PanelLeft className="h-4 w-4" />
               {hasSidebarAlert && (

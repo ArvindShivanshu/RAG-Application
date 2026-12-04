@@ -42,6 +42,24 @@ const ALLOWED_EXTENSIONS = [
 ];
 const CHATS_STORAGE_KEY = "rag_studio_chats_v1";
 const ACTIVE_CHAT_STORAGE_KEY = "rag_studio_active_chat_v1";
+const SIDEBAR_WIDTH_STORAGE_KEY = "rag_studio_sidebar_width_v1";
+const DEFAULT_SIDEBAR_WIDTH = 320;
+const MIN_SIDEBAR_WIDTH = 240;
+const MAX_SIDEBAR_WIDTH = 520;
+
+function loadStoredSidebarWidth(): number {
+  try {
+    const raw = window.localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY);
+    if (!raw) return DEFAULT_SIDEBAR_WIDTH;
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed)) {
+      return Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, Math.round(parsed)));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return DEFAULT_SIDEBAR_WIDTH;
+}
 
 function hasSupportedExtension(filename: string): boolean {
   const lower = filename.toLowerCase();
@@ -178,6 +196,8 @@ export function App() {
 
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [isDesktopSidebarOpen, setIsDesktopSidebarOpen] = useState(true);
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => loadStoredSidebarWidth());
   const [chats, setChats] = useState<ChatSession[]>(initialStateRef.current.chats);
   const [activeChatId, setActiveChatId] = useState<string>(initialStateRef.current.activeChatId);
   const [allDocuments, setAllDocuments] = useState<DocumentRecord[]>([]);
@@ -218,6 +238,14 @@ export function App() {
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
   }, [theme]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(sidebarWidth));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [sidebarWidth]);
 
   useEffect(() => {
     if (!isMobileSidebarOpen) return;
@@ -829,6 +857,10 @@ export function App() {
         activeChatId={activeChat.id}
         mobileOpen={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
+        desktopOpen={isDesktopSidebarOpen}
+        onToggleDesktop={() => setIsDesktopSidebarOpen((prev) => !prev)}
+        sidebarWidth={sidebarWidth}
+        onResizeWidth={setSidebarWidth}
         isQuerying={isQuerying}
         uploadingFiles={uploadingFiles}
         deletingDocId={deletingDocId}
@@ -858,9 +890,16 @@ export function App() {
         indexedDocCount={indexedDocCount}
         sidebarDocCount={activeDocuments.length}
         hasSidebarAlert={hasSidebarAlert}
+        showDesktopSidebarToggle={!isDesktopSidebarOpen}
         theme={theme}
         onToggleTheme={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
-        onOpenSidebar={() => setIsMobileSidebarOpen(true)}
+        onOpenSidebar={() => {
+          if (window.matchMedia("(min-width: 768px)").matches) {
+            setIsDesktopSidebarOpen(true);
+          } else {
+            setIsMobileSidebarOpen(true);
+          }
+        }}
         onSendQuestion={handleSendQuestion}
         onStopStreaming={handleStopStreaming}
         onNewChat={handleNewChat}
