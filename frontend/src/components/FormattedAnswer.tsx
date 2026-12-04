@@ -1,8 +1,12 @@
 import { Fragment, type ReactNode } from "react";
 import katex from "katex";
 
+import type { RetrievedChunk } from "../types/rag";
+import { CitationPill } from "./CitationPill";
+
 interface FormattedAnswerProps {
   content: string;
+  chunks?: RetrievedChunk[];
   isStreaming?: boolean;
 }
 
@@ -19,6 +23,18 @@ const CITE_TOKEN_RE = new RegExp(
   `^(\\s*)\\[([^\\]\\n]+\\.${FILE_EXT_PATTERN})\\](?:\\s*([.,;:!?]))?$`,
   "i"
 );
+const SINGLE_FILE_RE = new RegExp(`\\.${FILE_EXT_PATTERN}$`, "i");
+
+function splitCitedFilenames(raw: string): string[] {
+  const parts = raw
+    .split(/,\s*/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length > 1 && parts.every((part) => SINGLE_FILE_RE.test(part))) {
+    return parts;
+  }
+  return [raw.trim()];
+}
 const LIST_ITEM_RE = /^\s*(?:[-*+]|\d+\.)\s+/;
 const TABLE_DIVIDER_RE = /^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*(?::?-{2,}:?\s*\|?)?\s*$/;
 
@@ -192,7 +208,12 @@ function renderKatexHtml(expr: string, displayMode: boolean): string {
   });
 }
 
-function renderInline(text: string): ReactNode[] {
+function renderInline(
+  text: string,
+  chunks?: RetrievedChunk[],
+  contextText?: string
+): ReactNode[] {
+  const effectiveContext = contextText ?? text;
   const tokens = text.split(INLINE_REGEX);
   return tokens.map((token, idx) => {
     if (!token) return null;
@@ -211,7 +232,7 @@ function renderInline(text: string): ReactNode[] {
     if (token.startsWith("**") && token.endsWith("**") && token.length >= 4) {
       return (
         <strong key={idx} className="font-semibold text-zinc-950 dark:text-white">
-          {renderInline(token.slice(2, -2))}
+          {renderInline(token.slice(2, -2), chunks, effectiveContext)}
         </strong>
       );
     }
@@ -232,16 +253,21 @@ function renderInline(text: string): ReactNode[] {
 
     const citeMatch = token.match(CITE_TOKEN_RE);
     if (citeMatch) {
-      const [, leadingWs, filename, punct] = citeMatch;
+      const [, leadingWs, rawFilename, punct] = citeMatch;
+      const filenames = splitCitedFilenames(rawFilename);
+      const pillContext = effectiveContext.replace(CITATION_TAG_RE, "").trim() || effectiveContext;
       return (
         <Fragment key={idx}>
           {punct ?? ""}
-          <span
-            className={`${leadingWs || punct ? "ml-1.5" : ""} inline-flex max-w-full items-center truncate rounded-[var(--rb-r-xs)] border border-zinc-200 bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-700 align-baseline dark:border-white/[0.08] dark:bg-zinc-900 dark:text-zinc-300`}
-            title={filename}
-          >
-            {filename}
-          </span>
+          {filenames.map((filename, fileIdx) => (
+            <CitationPill
+              key={`${filename}-${fileIdx}`}
+              filename={filename}
+              chunks={chunks}
+              contextText={pillContext}
+              leadingSpace={fileIdx > 0 || Boolean(leadingWs || punct)}
+            />
+          ))}
         </Fragment>
       );
     }
@@ -419,9 +445,39 @@ function parseBlocks(text: string): BlockNode[] {
   return blocks;
 }
 
-export function FormattedAnswer({ content, isStreaming = false }: FormattedAnswerProps) {
+function extractBlockPlainText(block: BlockNode): string {
+  switch (block.kind) {
+    case "heading":
+    case "blockquote":
+    case "paragraph":
+    case "code":
+    case "math":
+      return block.value;
+    case "ul":
+    case "ol":
+      return block.items.join(" ");
+    case "table":
+      return [...block.headers, ...block.rows.flat()].join(" ");
+    case "hr":
+      return "";
+  }
+}
+
+export function FormattedAnswer({
+  content,
+  chunks,
+  isStreaming = false,
+}: FormattedAnswerProps) {
   const displayContent = dedupeAnswerCitations(content);
   const blocks = parseBlocks(displayContent);
+
+  const getBlockContext = (blockIdx: number, rawText: string): string => {
+    const stripped = rawText.replace(CITATION_TAG_RE, "").trim();
+    if (stripped.length >= 24 || blockIdx === 0) return rawText;
+    const prevText = extractBlockPlainText(blocks[blockIdx - 1]);
+    return `${prevText} ${rawText}`.trim();
+  };
+
   const renderedElements: ReactNode[] = blocks.map((block, blockIdx) => {
     const isLast = blockIdx === blocks.length - 1;
 
@@ -453,7 +509,7 @@ export function FormattedAnswer({ content, isStreaming = false }: FormattedAnswe
       const sizeCls = block.level <= 2 ? "text-base font-semibold" : "text-sm font-semibold";
       return (
         <h4 key={blockIdx} className={`${sizeCls} text-zinc-950 dark:text-white`}>
-          {renderInline(block.value)}
+          {renderInline(block.value, chunks, block.value)}
           {isStreaming && isLast && <span className="rag-stream-cursor" />}
         </h4>
       );
@@ -470,7 +526,7 @@ export function FormattedAnswer({ content, isStreaming = false }: FormattedAnswe
           className="border-l-2 border-zinc-300 pl-3 text-zinc-700 dark:border-white/20 dark:text-zinc-300"
         >
           <p className="whitespace-pre-wrap leading-relaxed">
-            {renderInline(block.value)}
+            {renderInline(block.value, chunks, block.value)}
             {isStreaming && isLast && <span className="rag-stream-cursor" />}
           </p>
         </blockquote>
@@ -498,7 +554,7 @@ export function FormattedAnswer({ content, isStreaming = false }: FormattedAnswe
                     key={colIdx}
                     className={`whitespace-nowrap px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400 ${colAlignClass(colIdx)}`}
                   >
-                    {renderInline(header)}
+                    {renderInline(header, chunks, header)}
                   </th>
                 ))}
               </tr>
@@ -521,7 +577,7 @@ export function FormattedAnswer({ content, isStreaming = false }: FormattedAnswe
                         key={colIdx}
                         className={`px-3.5 py-2.5 align-top text-zinc-800 dark:text-zinc-200 ${colAlignClass(colIdx)}`}
                       >
-                        {cell ? renderInline(cell) : null}
+                        {cell ? renderInline(cell, chunks, row.join(" ")) : null}
                         {showCursor && <span className="rag-stream-cursor" />}
                       </td>
                     );
@@ -535,11 +591,12 @@ export function FormattedAnswer({ content, isStreaming = false }: FormattedAnswe
     }
 
     if (block.kind === "ul") {
+      const listContext = block.items.join(" ");
       return (
         <ul key={blockIdx} className="list-disc space-y-2 pl-5 text-zinc-800 dark:text-zinc-200">
           {block.items.map((item, itemIdx) => (
             <li key={itemIdx} className="leading-relaxed">
-              {renderInline(item)}
+              {renderInline(item, chunks, itemIdx === block.items.length - 1 ? listContext : item)}
               {isStreaming && isLast && itemIdx === block.items.length - 1 && (
                 <span className="rag-stream-cursor" />
               )}
@@ -550,11 +607,12 @@ export function FormattedAnswer({ content, isStreaming = false }: FormattedAnswe
     }
 
     if (block.kind === "ol") {
+      const listContext = block.items.join(" ");
       return (
         <ol key={blockIdx} className="list-decimal space-y-2 pl-5 text-zinc-800 dark:text-zinc-200">
           {block.items.map((item, itemIdx) => (
             <li key={itemIdx} className="leading-relaxed">
-              {renderInline(item)}
+              {renderInline(item, chunks, itemIdx === block.items.length - 1 ? listContext : item)}
               {isStreaming && isLast && itemIdx === block.items.length - 1 && (
                 <span className="rag-stream-cursor" />
               )}
@@ -564,9 +622,10 @@ export function FormattedAnswer({ content, isStreaming = false }: FormattedAnswe
       );
     }
 
+    const paraContext = getBlockContext(blockIdx, block.value);
     return (
       <p key={blockIdx} className="whitespace-pre-wrap leading-relaxed text-zinc-800 dark:text-zinc-200">
-        {renderInline(block.value)}
+        {renderInline(block.value, chunks, paraContext)}
         {isStreaming && isLast && <span className="rag-stream-cursor" />}
       </p>
     );

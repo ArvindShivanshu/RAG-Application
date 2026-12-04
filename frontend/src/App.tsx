@@ -716,6 +716,9 @@ export function App() {
           },
           onContext: (chunks) => {
             earlyChunks = chunks;
+            updateChatMessages((msgs) =>
+              msgs.map((msg) => (msg.id === assistantId ? { ...msg, chunks } : msg))
+            );
           },
           onToken: (delta) => {
             pendingText += delta;

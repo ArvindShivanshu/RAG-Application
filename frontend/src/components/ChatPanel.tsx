@@ -319,6 +319,7 @@ export function ChatPanel({
                           <>
                             <FormattedAnswer
                               content={parsed.body}
+                              chunks={entry.chunks}
                               isStreaming={entry.isStreaming}
                             />
 
