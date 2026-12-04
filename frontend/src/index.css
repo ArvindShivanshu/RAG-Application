@@ -215,21 +215,21 @@ body {
 .rb-star-border {
   background: conic-gradient(
     from var(--rb-star-angle),
-    transparent 0deg,
-    transparent 285deg,
-    rgba(113, 113, 122, 0.45) 330deg,
-    transparent 360deg
+    rgba(228, 228, 231, 0.9) 0deg,
+    rgba(228, 228, 231, 0.9) 270deg,
+    rgba(24, 24, 27, 0.65) 330deg,
+    rgba(228, 228, 231, 0.9) 360deg
   );
-  animation: rb-star-spin 5.5s linear infinite;
+  animation: rb-star-spin 4s linear infinite;
 }
 
 .dark .rb-star-border {
   background: conic-gradient(
     from var(--rb-star-angle),
-    transparent 0deg,
-    transparent 280deg,
-    rgba(255, 255, 255, 0.35) 330deg,
-    transparent 360deg
+    rgba(255, 255, 255, 0.08) 0deg,
+    rgba(255, 255, 255, 0.08) 265deg,
+    rgba(255, 255, 255, 0.72) 325deg,
+    rgba(255, 255, 255, 0.08) 360deg
   );
 }
 

@@ -294,7 +294,7 @@ export function ChatPanel({
     <StarBorder className={`w-full ${compactMargin ? "" : "mx-auto max-w-3xl"}`}>
       <form
         onSubmit={handleSubmit}
-        className="w-full rounded-[calc(var(--rb-r-xl)-1px)] border border-zinc-200 bg-white px-3.5 py-2.5 shadow-xs transition-colors focus-within:border-zinc-400 dark:border-white/[0.10] dark:bg-[#111113] dark:shadow-none dark:focus-within:border-white/25"
+        className="w-full rounded-[calc(var(--rb-r-xl)-1.5px)] bg-white px-3.5 py-2.5 shadow-xs transition-colors dark:bg-[#111113] dark:shadow-none"
       >
         {pendingImages.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2">

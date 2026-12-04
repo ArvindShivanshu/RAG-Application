@@ -136,14 +136,16 @@ interface StarBorderProps {
 /** Subtle animated conic-gradient border aura for focused/featured surfaces. */
 export function StarBorder({ children, className = "", active = true }: StarBorderProps) {
   return (
-    <div className={`relative rounded-[var(--rb-r-xl)] p-[1px] ${className}`}>
+    <div className={`relative rounded-[var(--rb-r-xl)] p-[1.5px] ${className}`}>
       {active && (
         <div
           aria-hidden="true"
-          className="rb-star-border pointer-events-none absolute inset-0 rounded-[var(--rb-r-xl)] opacity-55 transition-opacity duration-300"
+          className="rb-star-border pointer-events-none absolute inset-0 rounded-[var(--rb-r-xl)] opacity-90 transition-opacity duration-300"
         />
       )}
-      <div className="relative z-10 rounded-[calc(var(--rb-r-xl)-1px)]">{children}</div>
+      <div className="relative z-10 rounded-[calc(var(--rb-r-xl)-1.5px)] bg-white dark:bg-[#111113]">
+        {children}
+      </div>
     </div>
   );
 }
