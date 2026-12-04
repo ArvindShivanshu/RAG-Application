@@ -643,22 +643,14 @@ export function ChatPanel({
                                 <button
                                   type="button"
                                   onClick={() => void handleCopy(entry.id, entry.content)}
-                                  title="Copy response"
-                                  aria-label="Copy response"
-                                  className="inline-flex items-center gap-1 rounded-[var(--rb-r-xs)] px-2 py-1 text-[11px] text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-zinc-200"
+                                  title={copiedId === entry.id ? "Copied" : "Copy response"}
+                                  aria-label={copiedId === entry.id ? "Copied" : "Copy response"}
+                                  className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--rb-r-xs)] text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-zinc-200"
                                 >
                                   {copiedId === entry.id ? (
-                                    <>
-                                      <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-                                      <span className="text-emerald-700 dark:text-emerald-300">
-                                        Copied
-                                      </span>
-                                    </>
+                                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                                   ) : (
-                                    <>
-                                      <Copy className="h-3 w-3" />
-                                      <span>Copy</span>
-                                    </>
+                                    <Copy className="h-3.5 w-3.5" />
                                   )}
                                 </button>
 
@@ -668,18 +660,12 @@ export function ChatPanel({
                                     onClick={() => handleSpeak(entry.id, entry.content)}
                                     title={speakingId === entry.id ? "Stop reading" : "Read aloud"}
                                     aria-label={speakingId === entry.id ? "Stop reading" : "Read aloud"}
-                                    className="inline-flex items-center gap-1 rounded-[var(--rb-r-xs)] px-2 py-1 text-[11px] text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-zinc-200"
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--rb-r-xs)] text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-zinc-200"
                                   >
                                     {speakingId === entry.id ? (
-                                      <>
-                                        <VolumeX className="h-3 w-3 text-rose-500" />
-                                        <span className="text-rose-500">Stop</span>
-                                      </>
+                                      <VolumeX className="h-3.5 w-3.5 text-rose-500" />
                                     ) : (
-                                      <>
-                                        <Volume2 className="h-3 w-3" />
-                                        <span>Speak</span>
-                                      </>
+                                      <Volume2 className="h-3.5 w-3.5" />
                                     )}
                                   </button>
                                 )}
@@ -694,22 +680,22 @@ export function ChatPanel({
                                           prev === entry.id ? null : entry.id
                                         );
                                       }}
-                                      title="Share response or chat"
-                                      aria-label="Share response or chat"
-                                      className="inline-flex items-center gap-1 rounded-[var(--rb-r-xs)] px-2 py-1 text-[11px] text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-zinc-200"
+                                      title={
+                                        sharedMsgId === entry.id
+                                          ? "Link copied"
+                                          : "Share response or chat"
+                                      }
+                                      aria-label={
+                                        sharedMsgId === entry.id
+                                          ? "Link copied"
+                                          : "Share response or chat"
+                                      }
+                                      className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--rb-r-xs)] text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-zinc-200"
                                     >
                                       {sharedMsgId === entry.id ? (
-                                        <>
-                                          <Check className="h-3 w-3 text-emerald-500" />
-                                          <span className="text-emerald-600 dark:text-emerald-400">
-                                            Link copied
-                                          </span>
-                                        </>
+                                        <Check className="h-3.5 w-3.5 text-emerald-500" />
                                       ) : (
-                                        <>
-                                          <Share2 className="h-3 w-3" />
-                                          <span>Share</span>
-                                        </>
+                                        <Share2 className="h-3.5 w-3.5" />
                                       )}
                                     </button>
 
