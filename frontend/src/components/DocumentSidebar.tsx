@@ -255,13 +255,9 @@ export function DocumentSidebar({
       >
         <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-zinc-200 px-3.5 sm:px-4 dark:border-white/[0.08]">
           <div className="min-w-0">
-            <h1 className="truncate text-sm font-medium tracking-tight text-zinc-950 dark:text-zinc-100">
+            <h1 className="truncate text-[17px] font-semibold tracking-[-0.02em] text-zinc-950 dark:text-white">
               Knowledge Base
             </h1>
-            <p className="truncate text-[11px] text-zinc-500">
-              <span className="md:hidden">Assistant</span>
-              <span className="hidden md:inline">Document assistant</span>
-            </p>
           </div>
           <div className="flex shrink-0 items-center gap-0.5">
             <button

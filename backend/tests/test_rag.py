@@ -804,3 +804,36 @@ async def test_meta_and_small_talk_queries_respond_naturally() -> None:
     assert "doing well" in how.answer.lower()
     assert "pdf" in formats.answer.lower() and "docx" in formats.answer.lower()
     assert embeddings.queries == []
+
+
+def test_normalize_rag_answer_preserves_multiline_widget_fences() -> None:
+    raw = (
+        "Here is the system diagram [arch.pdf]. Extra detail [arch.pdf].\n\n"
+        "```diagram\n"
+        "{\n"
+        '  "title": "System Architecture",\n\n'
+        '  "layers": [[{"label": "API", "icon": "server"}]]\n'
+        "}\n"
+        "```\n\n"
+        "Would you like to know about the database layer [arch.pdf]?"
+    )
+    normalized = _normalize_rag_answer(raw)
+    assert "Here is the system diagram. Extra detail [arch.pdf]." in normalized
+    assert '"title": "System Architecture",\n\n  "layers":' in normalized
+    assert normalized.endswith("Would you like to know about the database layer?")
+
+
+async def test_prompt_documents_interactive_visual_blocks() -> None:
+    db = _FakeAsyncSession(_sample_rows())
+    embeddings = _FakeEmbeddings(dims=settings.openai_embedding_dimensions)
+    chat_model = _FakeChatModel(reply_text="Done [pgvector.md].", recorded_messages=[])
+
+    await answer_question(
+        db,  # type: ignore[arg-type]
+        question="Show the architecture diagram.",
+        embeddings_client=embeddings,
+        chat_model=chat_model,
+    )
+    sys_prompt = chat_model.recorded_messages[0][0].content
+    for block_name in ("diagram", "calculator", "chart", "timeline", "checklist", "cards"):
+        assert f"```{block_name}" in sys_prompt

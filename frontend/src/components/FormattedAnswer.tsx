@@ -3,6 +3,13 @@ import katex from "katex";
 
 import type { RetrievedChunk } from "../types/rag";
 import { CitationPill } from "./CitationPill";
+import {
+  GenerativeWidget,
+  tryParseWidgetJson,
+  WIDGET_FENCE_KINDS,
+  type WidgetFenceKind,
+  WidgetLoadingCard,
+} from "./GenerativeWidgets";
 
 interface FormattedAnswerProps {
   content: string;
@@ -278,6 +285,8 @@ function renderInline(
 
 type BlockNode =
   | { kind: "code"; value: string }
+  | { kind: "widget"; widgetType: WidgetFenceKind; data: Record<string, unknown> }
+  | { kind: "widget_loading"; widgetType: string }
   | { kind: "math"; value: string }
   | { kind: "heading"; level: number; value: string }
   | { kind: "hr" }
@@ -287,159 +296,199 @@ type BlockNode =
   | { kind: "ol"; items: string[] }
   | { kind: "paragraph"; value: string };
 
-function parseBlocks(text: string): BlockNode[] {
+function parseMarkdownProseSegment(segment: string, blocks: BlockNode[]): void {
+  const lines = segment.split("\n");
+  let i = 0;
+
+  while (i < lines.length) {
+    const raw = lines[i];
+    const trimmed = raw.trim();
+
+    if (!trimmed) {
+      i += 1;
+      continue;
+    }
+
+    // Single-line $$...$$ or \[...\] display math
+    if (
+      (trimmed.startsWith("$$") && trimmed.endsWith("$$") && trimmed.length > 4) ||
+      (trimmed.startsWith("\\[") && trimmed.endsWith("\\]") && trimmed.length > 4)
+    ) {
+      const expr = trimmed.slice(2, -2).trim();
+      blocks.push({ kind: "math", value: expr });
+      i += 1;
+      continue;
+    }
+
+    // Multi-line $$ ... $$ or \[ ... \] display math
+    if (trimmed.startsWith("$$") || trimmed.startsWith("\\[")) {
+      const closeToken = trimmed.startsWith("$$") ? "$$" : "\\]";
+      const firstPart = trimmed.slice(2).trim();
+      const collected: string[] = firstPart ? [firstPart] : [];
+      let j = i + 1;
+      let closed = false;
+      while (j < lines.length) {
+        const lineTrim = lines[j].trim();
+        if (lineTrim.endsWith(closeToken)) {
+          const lastPart = lineTrim.slice(0, -closeToken.length).trim();
+          if (lastPart) collected.push(lastPart);
+          closed = true;
+          j += 1;
+          break;
+        }
+        collected.push(lines[j]);
+        j += 1;
+      }
+      if (closed) {
+        blocks.push({ kind: "math", value: collected.join("\n") });
+        i = j;
+        continue;
+      }
+    }
+
+    // Heading (# / ## / ###)
+    const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+    if (headingMatch) {
+      blocks.push({ kind: "heading", level: headingMatch[1].length, value: headingMatch[2] });
+      i += 1;
+      continue;
+    }
+
+    // Markdown table (header row + | :--- | divider + body rows)
+    if (isTableStart(lines, i)) {
+      const headers = parseTableCells(lines[i]);
+      const alignments = parseTableAlignments(lines[i + 1]);
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length) {
+        const rowTrim = lines[i].trim();
+        if (!rowTrim || !rowTrim.includes("|") || TABLE_DIVIDER_RE.test(rowTrim)) {
+          break;
+        }
+        rows.push(parseTableCells(lines[i]));
+        i += 1;
+      }
+      blocks.push({ kind: "table", headers, alignments, rows });
+      continue;
+    }
+
+    // Horizontal rule (--- / ***)
+    if (/^(?:[-*_]\s*){3,}$/.test(trimmed)) {
+      blocks.push({ kind: "hr" });
+      i += 1;
+      continue;
+    }
+
+    // Blockquote (> ...)
+    if (/^>\s?/.test(trimmed)) {
+      const quoteLines: string[] = [];
+      while (i < lines.length && /^>\s?/.test(lines[i].trim())) {
+        quoteLines.push(lines[i].trim().replace(/^>\s?/, ""));
+        i += 1;
+      }
+      blocks.push({ kind: "blockquote", value: quoteLines.join("\n") });
+      continue;
+    }
+
+    // Unordered bullet list (- or * followed by space)
+    if (/^[-*]\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
+        items.push(lines[i].trim().replace(/^[-*]\s+/, ""));
+        i += 1;
+      }
+      blocks.push({ kind: "ul", items });
+      continue;
+    }
+
+    // Ordered list (1. 2. ...)
+    if (/^\d+\.\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
+        items.push(lines[i].trim().replace(/^\d+\.\s+/, ""));
+        i += 1;
+      }
+      blocks.push({ kind: "ol", items });
+      continue;
+    }
+
+    // Standard paragraph lines until next blank line or structural block start
+    const paraLines: string[] = [];
+    while (i < lines.length) {
+      const t = lines[i].trim();
+      if (
+        !t ||
+        t.startsWith("$$") ||
+        t.startsWith("\\[") ||
+        /^#{1,4}\s+/.test(t) ||
+        /^(?:[-*_]\s*){3,}$/.test(t) ||
+        /^>\s?/.test(t) ||
+        isTableStart(lines, i) ||
+        /^[-*]\s+/.test(t) ||
+        /^\d+\.\s+/.test(t)
+      ) {
+        break;
+      }
+      paraLines.push(lines[i].trimEnd());
+      i += 1;
+    }
+    if (paraLines.length > 0) {
+      blocks.push({ kind: "paragraph", value: paraLines.join("\n") });
+    }
+  }
+}
+
+function parseBlocks(text: string, isStreaming = false): BlockNode[] {
   const normalized = text.replace(/\r\n/g, "\n");
   const segments = normalized.split(/(```[\s\S]*?```)/g);
   const blocks: BlockNode[] = [];
 
-  for (const segment of segments) {
+  for (let segIdx = 0; segIdx < segments.length; segIdx += 1) {
+    const segment = segments[segIdx];
     if (!segment) continue;
 
     if (segment.startsWith("```") && segment.endsWith("```")) {
-      const inner = segment.slice(3, -3).replace(/^[a-zA-Z0-9_-]+\n/, "");
-      blocks.push({ kind: "code", value: inner.trimEnd() });
-      continue;
-    }
+      const rawInner = segment.slice(3, -3);
+      const langMatch = rawInner.match(/^([a-zA-Z0-9_-]+)\s*:?\s*\n?([\s\S]*)$/);
+      const lang = langMatch?.[1]?.toLowerCase() ?? "";
+      const body = langMatch ? langMatch[2] : rawInner;
 
-    const lines = segment.split("\n");
-    let i = 0;
-
-    while (i < lines.length) {
-      const raw = lines[i];
-      const trimmed = raw.trim();
-
-      if (!trimmed) {
-        i += 1;
-        continue;
-      }
-
-      // Single-line $$...$$ or \[...\] display math
-      if (
-        (trimmed.startsWith("$$") && trimmed.endsWith("$$") && trimmed.length > 4) ||
-        (trimmed.startsWith("\\[") && trimmed.endsWith("\\]") && trimmed.length > 4)
-      ) {
-        const expr = trimmed.slice(2, -2).trim();
-        blocks.push({ kind: "math", value: expr });
-        i += 1;
-        continue;
-      }
-
-      // Multi-line $$ ... $$ or \[ ... \] display math
-      if (trimmed.startsWith("$$") || trimmed.startsWith("\\[")) {
-        const closeToken = trimmed.startsWith("$$") ? "$$" : "\\]";
-        const firstPart = trimmed.slice(2).trim();
-        const collected: string[] = firstPart ? [firstPart] : [];
-        let j = i + 1;
-        let closed = false;
-        while (j < lines.length) {
-          const lineTrim = lines[j].trim();
-          if (lineTrim.endsWith(closeToken)) {
-            const lastPart = lineTrim.slice(0, -closeToken.length).trim();
-            if (lastPart) collected.push(lastPart);
-            closed = true;
-            j += 1;
-            break;
-          }
-          collected.push(lines[j]);
-          j += 1;
-        }
-        if (closed) {
-          blocks.push({ kind: "math", value: collected.join("\n") });
-          i = j;
+      if (WIDGET_FENCE_KINDS.has(lang)) {
+        const parsedWidget = tryParseWidgetJson(body);
+        if (parsedWidget) {
+          blocks.push({
+            kind: "widget",
+            widgetType: lang as WidgetFenceKind,
+            data: parsedWidget,
+          });
           continue;
         }
       }
 
-      // Heading (# / ## / ###)
-      const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
-      if (headingMatch) {
-        blocks.push({ kind: "heading", level: headingMatch[1].length, value: headingMatch[2] });
-        i += 1;
-        continue;
-      }
+      const inner = rawInner.replace(/^[a-zA-Z0-9_-]+\n/, "");
+      blocks.push({ kind: "code", value: inner.trimEnd() });
+      continue;
+    }
 
-      // Markdown table (header row + | :--- | divider + body rows)
-      if (isTableStart(lines, i)) {
-        const headers = parseTableCells(lines[i]);
-        const alignments = parseTableAlignments(lines[i + 1]);
-        i += 2;
-        const rows: string[][] = [];
-        while (i < lines.length) {
-          const rowTrim = lines[i].trim();
-          if (!rowTrim || !rowTrim.includes("|") || TABLE_DIVIDER_RE.test(rowTrim)) {
-            break;
+    // While streaming, conceal incomplete widget JSON until its closing ``` fence arrives.
+    if (isStreaming && segIdx === segments.length - 1) {
+      const openFenceIdx = segment.indexOf("```");
+      if (openFenceIdx !== -1) {
+        const beforeFence = segment.slice(0, openFenceIdx);
+        const tailFence = segment.slice(openFenceIdx + 3);
+        const langMatch = tailFence.match(/^([a-zA-Z0-9_-]+)/);
+        const lang = langMatch?.[1]?.toLowerCase() ?? "";
+        if (WIDGET_FENCE_KINDS.has(lang)) {
+          if (beforeFence.trim()) {
+            parseMarkdownProseSegment(beforeFence, blocks);
           }
-          rows.push(parseTableCells(lines[i]));
-          i += 1;
+          blocks.push({ kind: "widget_loading", widgetType: lang });
+          continue;
         }
-        blocks.push({ kind: "table", headers, alignments, rows });
-        continue;
-      }
-
-      // Horizontal rule (--- / ***)
-      if (/^(?:[-*_]\s*){3,}$/.test(trimmed)) {
-        blocks.push({ kind: "hr" });
-        i += 1;
-        continue;
-      }
-
-      // Blockquote (> ...)
-      if (/^>\s?/.test(trimmed)) {
-        const quoteLines: string[] = [];
-        while (i < lines.length && /^>\s?/.test(lines[i].trim())) {
-          quoteLines.push(lines[i].trim().replace(/^>\s?/, ""));
-          i += 1;
-        }
-        blocks.push({ kind: "blockquote", value: quoteLines.join("\n") });
-        continue;
-      }
-
-      // Unordered bullet list (- or * followed by space)
-      if (/^[-*]\s+/.test(trimmed)) {
-        const items: string[] = [];
-        while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
-          items.push(lines[i].trim().replace(/^[-*]\s+/, ""));
-          i += 1;
-        }
-        blocks.push({ kind: "ul", items });
-        continue;
-      }
-
-      // Ordered list (1. 2. ...)
-      if (/^\d+\.\s+/.test(trimmed)) {
-        const items: string[] = [];
-        while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
-          items.push(lines[i].trim().replace(/^\d+\.\s+/, ""));
-          i += 1;
-        }
-        blocks.push({ kind: "ol", items });
-        continue;
-      }
-
-      // Standard paragraph lines until next blank line or structural block start
-      const paraLines: string[] = [];
-      while (i < lines.length) {
-        const t = lines[i].trim();
-        if (
-          !t ||
-          t.startsWith("$$") ||
-          t.startsWith("\\[") ||
-          /^#{1,4}\s+/.test(t) ||
-          /^(?:[-*_]\s*){3,}$/.test(t) ||
-          /^>\s?/.test(t) ||
-          isTableStart(lines, i) ||
-          /^[-*]\s+/.test(t) ||
-          /^\d+\.\s+/.test(t)
-        ) {
-          break;
-        }
-        paraLines.push(lines[i].trimEnd());
-        i += 1;
-      }
-      if (paraLines.length > 0) {
-        blocks.push({ kind: "paragraph", value: paraLines.join("\n") });
       }
     }
+
+    parseMarkdownProseSegment(segment, blocks);
   }
 
   return blocks;
@@ -458,6 +507,9 @@ function extractBlockPlainText(block: BlockNode): string {
       return block.items.join(" ");
     case "table":
       return [...block.headers, ...block.rows.flat()].join(" ");
+    case "widget":
+      return typeof block.data.title === "string" ? block.data.title : "";
+    case "widget_loading":
     case "hr":
       return "";
   }
@@ -469,7 +521,7 @@ export function FormattedAnswer({
   isStreaming = false,
 }: FormattedAnswerProps) {
   const displayContent = dedupeAnswerCitations(content);
-  const blocks = parseBlocks(displayContent);
+  const blocks = parseBlocks(displayContent, isStreaming);
 
   const getBlockContext = (blockIdx: number, rawText: string): string => {
     const stripped = rawText.replace(CITATION_TAG_RE, "").trim();
@@ -480,6 +532,14 @@ export function FormattedAnswer({
 
   const renderedElements: ReactNode[] = blocks.map((block, blockIdx) => {
     const isLast = blockIdx === blocks.length - 1;
+
+    if (block.kind === "widget") {
+      return <GenerativeWidget key={blockIdx} kind={block.widgetType} data={block.data} />;
+    }
+
+    if (block.kind === "widget_loading") {
+      return <WidgetLoadingCard key={blockIdx} kind={block.widgetType} />;
+    }
 
     if (block.kind === "code") {
       return (
