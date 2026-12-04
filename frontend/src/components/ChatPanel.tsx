@@ -15,6 +15,8 @@ import {
   Square,
   SquarePen,
   Sun,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 
@@ -70,6 +72,16 @@ async function readImageAttachment(file: File): Promise<ImageAttachment | null> 
 
 const FOLLOWUP_CITATION_RE = new RegExp(`\\s*\\[[^\\]\\n]+\\.${FILE_EXT_PATTERN}\\]`, "gi");
 
+function toSpeakableText(markdown: string): string {
+  return markdown
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(new RegExp(`\\[[^\\]\\n]+\\.${FILE_EXT_PATTERN}(?:\\s*\\|[^\\]\\n]+)?\\]`, "gi"), "")
+    .replace(/[#*_`>~]/g, " ")
+    .replace(/\$\$?([^$]+)\$\$?/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 interface ChatPanelProps {
   chatTitle: string;
   messages: UiChatEntry[];
@@ -84,7 +96,7 @@ interface ChatPanelProps {
   onSendQuestion: (question: string, images?: ImageAttachment[]) => Promise<void>;
   onStopStreaming: () => void;
   onNewChat: () => void;
-  onShareChat?: () => Promise<boolean>;
+  onShareChat?: (messageId?: string) => Promise<boolean>;
   isSharedView?: boolean;
   onExitSharedView?: () => void;
 }
@@ -174,6 +186,9 @@ export function ChatPanel({
   const [input, setInput] = useState("");
   const [pendingImages, setPendingImages] = useState<ImageAttachment[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [shareMenuId, setShareMenuId] = useState<string | null>(null);
+  const [sharedMsgId, setSharedMsgId] = useState<string | null>(null);
   const [shareState, setShareState] = useState<"idle" | "copying" | "copied">("idle");
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -233,6 +248,38 @@ export function ChatPanel({
     }
   };
 
+  useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!shareMenuId) return;
+    const closeMenu = () => setShareMenuId(null);
+    window.addEventListener("click", closeMenu);
+    return () => window.removeEventListener("click", closeMenu);
+  }, [shareMenuId]);
+
+  const handleSpeak = (id: string, text: string) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    if (speakingId === id) {
+      setSpeakingId(null);
+      return;
+    }
+    const cleanText = toSpeakableText(text);
+    if (!cleanText) return;
+    const utterance = new SpeechSynthesisUtterance(cleanText);
+    utterance.rate = 1.0;
+    utterance.onend = () => setSpeakingId((prev) => (prev === id ? null : prev));
+    utterance.onerror = () => setSpeakingId((prev) => (prev === id ? null : prev));
+    setSpeakingId(id);
+    window.speechSynthesis.speak(utterance);
+  };
+
   const handleCopy = async (id: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -249,114 +296,113 @@ export function ChatPanel({
         onSubmit={handleSubmit}
         className="w-full rounded-[calc(var(--rb-r-xl)-1px)] border border-zinc-200 bg-white px-3.5 py-2.5 shadow-xs transition-colors focus-within:border-zinc-400 dark:border-white/[0.10] dark:bg-[#111113] dark:shadow-none dark:focus-within:border-white/25"
       >
-      {pendingImages.length > 0 && (
-        <div className="mb-2 flex flex-wrap gap-2">
-          {pendingImages.map((img) => (
-            <div
-              key={img.id}
-              className="group/img relative h-14 w-14 overflow-hidden rounded-[var(--rb-r-md)] border border-zinc-200 bg-zinc-50 dark:border-white/[0.10] dark:bg-zinc-900"
-            >
-              <img
-                src={img.data_url}
-                alt={img.name}
-                className="h-full w-full object-cover"
-              />
-              <button
-                type="button"
-                onClick={() =>
-                  setPendingImages((prev) => prev.filter((item) => item.id !== img.id))
-                }
-                title="Remove image"
-                aria-label={`Remove ${img.name}`}
-                className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-zinc-950/80 text-white transition hover:bg-zinc-950"
+        {pendingImages.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-2">
+            {pendingImages.map((img) => (
+              <div
+                key={img.id}
+                className="group/img relative h-14 w-14 overflow-hidden rounded-[var(--rb-r-md)] border border-zinc-200 bg-zinc-50 dark:border-white/[0.10] dark:bg-zinc-900"
               >
-                <X className="h-2.5 w-2.5" />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="flex items-start gap-2">
-        <textarea
-          rows={1}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={handleKeyDown}
-          onPaste={handlePaste}
-          placeholder="Ask anything about your documents or paste an image…"
-          className="max-h-36 min-h-[36px] flex-1 resize-none bg-transparent py-1 text-base text-zinc-950 placeholder:text-zinc-400 focus:outline-none sm:text-sm dark:text-zinc-100 dark:placeholder:text-zinc-500"
-        />
-
-        {input.length > 0 && !isQuerying && (
-          <button
-            type="button"
-            onClick={() => setInput("")}
-            title="Clear input"
-            aria-label="Clear input"
-            className="mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--rb-r-xs)] text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-500 dark:hover:bg-white/[0.08] dark:hover:text-zinc-200"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
+                <img
+                  src={img.data_url}
+                  alt={img.name}
+                  className="h-full w-full object-cover"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPendingImages((prev) => prev.filter((item) => item.id !== img.id))
+                  }
+                  title="Remove image"
+                  aria-label={`Remove ${img.name}`}
+                  className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-zinc-950/80 text-white transition hover:bg-zinc-950"
+                >
+                  <X className="h-2.5 w-2.5" />
+                </button>
+              </div>
+            ))}
+          </div>
         )}
-      </div>
 
-      <div className="mt-2 flex items-center justify-between pt-1">
-        <div className="flex items-center gap-2.5">
-          <input
-            ref={imageInputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif"
-            multiple
-            onChange={(e) => {
-              if (e.target.files) void appendImageFiles(e.target.files);
-              e.target.value = "";
-            }}
-            className="hidden"
+        <div className="flex items-start gap-2">
+          <textarea
+            rows={1}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
+            placeholder="Ask anything about your documents or paste an image…"
+            className="max-h-36 min-h-[36px] flex-1 resize-none bg-transparent py-1 text-base text-zinc-950 placeholder:text-zinc-400 focus:outline-none sm:text-sm dark:text-zinc-100 dark:placeholder:text-zinc-500"
           />
-          <button
-            type="button"
-            disabled={isQuerying || pendingImages.length >= MAX_ATTACHED_IMAGES}
-            onClick={() => imageInputRef.current?.click()}
-            title="Attach image (PNG, JPG, WEBP, GIF)"
-            aria-label="Attach image"
-            className="inline-flex h-7 items-center gap-1 rounded-[var(--rb-r-sm)] border border-zinc-200 bg-zinc-50 px-2 text-[11px] font-medium text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-40 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-zinc-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
-          >
-            <ImagePlus className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Image</span>
-          </button>
-          <span className="inline-flex items-center gap-1.5 text-[11px] text-zinc-500">
-            <Search className="h-3 w-3" />
-            {indexedDocCount} source{indexedDocCount === 1 ? "" : "s"} active
-          </span>
+
+          {input.length > 0 && !isQuerying && (
+            <button
+              type="button"
+              onClick={() => setInput("")}
+              title="Clear input"
+              aria-label="Clear input"
+              className="mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--rb-r-xs)] text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:text-zinc-500 dark:hover:bg-white/[0.08] dark:hover:text-zinc-200"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
 
-        {isQuerying ? (
-          <button
-            type="button"
-            onClick={onStopStreaming}
-            title="Stop generating"
-            aria-label="Stop generating"
-            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[var(--rb-r-md)] bg-zinc-950 text-white transition hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
-          >
-            <Square className="h-3 w-3 fill-current" />
-          </button>
-        ) : (
-          <button
-            type="submit"
-            disabled={!input.trim() && pendingImages.length === 0}
-            title="Send question"
-            aria-label="Send question"
-            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--rb-r-md)] transition ${
-              input.trim() || pendingImages.length > 0
+        <div className="mt-2 flex items-center justify-between pt-1">
+          <div className="flex items-center gap-2.5">
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              multiple
+              onChange={(e) => {
+                if (e.target.files) void appendImageFiles(e.target.files);
+                e.target.value = "";
+              }}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={isQuerying || pendingImages.length >= MAX_ATTACHED_IMAGES}
+              onClick={() => imageInputRef.current?.click()}
+              title="Attach image (PNG, JPG, WEBP, GIF)"
+              aria-label="Attach image"
+              className="inline-flex h-7 items-center gap-1 rounded-[var(--rb-r-sm)] border border-zinc-200 bg-zinc-50 px-2 text-[11px] font-medium text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-40 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-zinc-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
+            >
+              <ImagePlus className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Image</span>
+            </button>
+            <span className="inline-flex items-center gap-1.5 text-[11px] text-zinc-500">
+              <Search className="h-3 w-3" />
+              {indexedDocCount} source{indexedDocCount === 1 ? "" : "s"} active
+            </span>
+          </div>
+
+          {isQuerying ? (
+            <button
+              type="button"
+              onClick={onStopStreaming}
+              title="Stop generating"
+              aria-label="Stop generating"
+              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[var(--rb-r-md)] bg-zinc-950 text-white transition hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+            >
+              <Square className="h-3 w-3 fill-current" />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!input.trim() && pendingImages.length === 0}
+              title="Send question"
+              aria-label="Send question"
+              className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--rb-r-md)] transition ${input.trim() || pendingImages.length > 0
                 ? "cursor-pointer bg-zinc-950 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
                 : "cursor-not-allowed bg-zinc-100 text-zinc-400 dark:bg-white/[0.07] dark:text-zinc-600"
-            }`}
-          >
-            <ArrowUp className="h-4 w-4 stroke-[2.2]" />
-          </button>
-        )}
-      </div>
+                }`}
+            >
+              <ArrowUp className="h-4 w-4 stroke-[2.2]" />
+            </button>
+          )}
+        </div>
       </form>
     </StarBorder>
   );
@@ -371,9 +417,8 @@ export function ChatPanel({
               onClick={onOpenSidebar}
               aria-label="Open sources and chat history sidebar"
               title="Open sidebar"
-              className={`relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:bg-white/[0.08] dark:hover:text-white ${
-                showDesktopSidebarToggle ? "" : "md:hidden"
-              }`}
+              className={`relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:bg-white/[0.08] dark:hover:text-white ${showDesktopSidebarToggle ? "" : "md:hidden"
+                }`}
             >
               <PanelLeft className="h-4 w-4" />
               {hasSidebarAlert && (
@@ -586,8 +631,11 @@ export function ChatPanel({
 
                             {!entry.isStreaming && (
                               <div
-                                className={`mt-2 flex items-center justify-start transition-opacity duration-150 ${
-                                  copiedId === entry.id
+                                className={`mt-2 flex items-center justify-start gap-0.5 transition-opacity duration-150 ${
+                                  copiedId === entry.id ||
+                                  speakingId === entry.id ||
+                                  shareMenuId === entry.id ||
+                                  sharedMsgId === entry.id
                                     ? "opacity-100"
                                     : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-70"
                                 }`}
@@ -595,6 +643,8 @@ export function ChatPanel({
                                 <button
                                   type="button"
                                   onClick={() => void handleCopy(entry.id, entry.content)}
+                                  title="Copy response"
+                                  aria-label="Copy response"
                                   className="inline-flex items-center gap-1 rounded-[var(--rb-r-xs)] px-2 py-1 text-[11px] text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-zinc-200"
                                 >
                                   {copiedId === entry.id ? (
@@ -611,6 +661,107 @@ export function ChatPanel({
                                     </>
                                   )}
                                 </button>
+
+                                {typeof window !== "undefined" && "speechSynthesis" in window && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSpeak(entry.id, entry.content)}
+                                    title={speakingId === entry.id ? "Stop reading" : "Read aloud"}
+                                    aria-label={speakingId === entry.id ? "Stop reading" : "Read aloud"}
+                                    className="inline-flex items-center gap-1 rounded-[var(--rb-r-xs)] px-2 py-1 text-[11px] text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-zinc-200"
+                                  >
+                                    {speakingId === entry.id ? (
+                                      <>
+                                        <VolumeX className="h-3 w-3 text-rose-500" />
+                                        <span className="text-rose-500">Stop</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Volume2 className="h-3 w-3" />
+                                        <span>Speak</span>
+                                      </>
+                                    )}
+                                  </button>
+                                )}
+
+                                {!isSharedView && onShareChat && (
+                                  <div className="relative">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setShareMenuId((prev) =>
+                                          prev === entry.id ? null : entry.id
+                                        );
+                                      }}
+                                      title="Share response or chat"
+                                      aria-label="Share response or chat"
+                                      className="inline-flex items-center gap-1 rounded-[var(--rb-r-xs)] px-2 py-1 text-[11px] text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-zinc-200"
+                                    >
+                                      {sharedMsgId === entry.id ? (
+                                        <>
+                                          <Check className="h-3 w-3 text-emerald-500" />
+                                          <span className="text-emerald-600 dark:text-emerald-400">
+                                            Link copied
+                                          </span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Share2 className="h-3 w-3" />
+                                          <span>Share</span>
+                                        </>
+                                      )}
+                                    </button>
+
+                                    {shareMenuId === entry.id && (
+                                      <div
+                                        onClick={(e) => e.stopPropagation()}
+                                        className="absolute bottom-full left-0 z-30 mb-1.5 w-44 rounded-[var(--rb-r-md)] border border-zinc-200 bg-white p-1 shadow-lg dark:border-white/[0.12] dark:bg-[#18181b]"
+                                      >
+                                        <button
+                                          type="button"
+                                          onClick={async () => {
+                                            setShareMenuId(null);
+                                            const ok = await onShareChat(entry.id);
+                                            if (ok) {
+                                              setSharedMsgId(entry.id);
+                                              window.setTimeout(
+                                                () =>
+                                                  setSharedMsgId((prev) =>
+                                                    prev === entry.id ? null : prev
+                                                  ),
+                                                2000
+                                              );
+                                            }
+                                          }}
+                                          className="flex w-full items-center rounded-[var(--rb-r-xs)] px-2.5 py-1.5 text-left text-xs text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-200 dark:hover:bg-white/[0.08] dark:hover:text-white"
+                                        >
+                                          Share this response
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={async () => {
+                                            setShareMenuId(null);
+                                            const ok = await onShareChat();
+                                            if (ok) {
+                                              setSharedMsgId(entry.id);
+                                              window.setTimeout(
+                                                () =>
+                                                  setSharedMsgId((prev) =>
+                                                    prev === entry.id ? null : prev
+                                                  ),
+                                                2000
+                                              );
+                                            }
+                                          }}
+                                          className="flex w-full items-center rounded-[var(--rb-r-xs)] px-2.5 py-1.5 text-left text-xs text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-200 dark:hover:bg-white/[0.08] dark:hover:text-white"
+                                        >
+                                          Share entire chat
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
                               </div>
                             )}
 

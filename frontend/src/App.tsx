@@ -921,17 +921,26 @@ export function App() {
 
   const indexedDocCount = activeDocuments.filter((doc) => doc.status === "indexed").length;
   const aiConfigured = health ? (health.ai_configured ?? health.openai_configured) : true;
-  const handleShareChat = async (): Promise<boolean> => {
-    const shareable = activeChat.messages
-      .filter((m) => !m.isError && !m.isStreaming)
-      .map((m) => ({
-        id: m.id,
-        role: m.role,
-        content: m.content,
-        ...(m.images && m.images.length > 0 ? { images: m.images } : {}),
-        ...(m.sources && m.sources.length > 0 ? { sources: m.sources } : {}),
-        ...(m.chunks && m.chunks.length > 0 ? { chunks: m.chunks } : {}),
-      }));
+  const handleShareChat = async (messageId?: string): Promise<boolean> => {
+    const cleanMessages = activeChat.messages.filter((m) => !m.isError && !m.isStreaming);
+    let selected = cleanMessages;
+
+    if (messageId) {
+      const idx = cleanMessages.findIndex((m) => m.id === messageId);
+      if (idx === -1) return false;
+      const target = cleanMessages[idx];
+      const prevUser = idx > 0 && cleanMessages[idx - 1].role === "user" ? cleanMessages[idx - 1] : null;
+      selected = prevUser ? [prevUser, target] : [target];
+    }
+
+    const shareable = selected.map((m) => ({
+      id: m.id,
+      role: m.role,
+      content: m.content,
+      ...(m.images && m.images.length > 0 ? { images: m.images } : {}),
+      ...(m.sources && m.sources.length > 0 ? { sources: m.sources } : {}),
+      ...(m.chunks && m.chunks.length > 0 ? { chunks: m.chunks } : {}),
+    }));
     if (shareable.length === 0) return false;
     try {
       const shareId = await createSharedChat(activeChat.title, shareable);
