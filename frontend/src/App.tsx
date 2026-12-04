@@ -216,7 +216,6 @@ export function App() {
   const dragCounterRef = useRef(0);
   const uploadDoneTimerRef = useRef<number | null>(null);
   const uploadFilesRef = useRef<(files: FileList | File[]) => Promise<void>>(async () => {});
-  const adoptedInitialDocsRef = useRef<boolean>(initialStateRef.current.hadStoredKey);
   const titleRequestsRef = useRef<Set<string>>(new Set());
 
   const requestGeneratedChatTitle = useCallback(
@@ -289,19 +288,6 @@ export function App() {
     try {
       const response = await fetchDocuments();
       setAllDocuments(response.documents);
-      if (!adoptedInitialDocsRef.current) {
-        adoptedInitialDocsRef.current = true;
-        if (response.documents.length > 0) {
-          const existingIds = response.documents.map((doc) => doc.id);
-          setChats((prev) =>
-            prev.map((chat, idx) =>
-              idx === 0 && chat.documentIds.length === 0
-                ? { ...chat, documentIds: existingIds }
-                : chat
-            )
-          );
-        }
-      }
     } catch (error) {
       setUploadError(extractErrorMessage(error));
     }

@@ -6,7 +6,7 @@ import json
 from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,10 +35,16 @@ def _format_sse(event: str, data: dict[str, Any]) -> str:
 async def query_rag(
     payload: RagQueryRequest,
     db: Annotated[AsyncSession, Depends(get_db)],
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-Id", max_length=64)] = None,
 ) -> RagQueryResponse:
     """Embed the question, retrieve top-4 pgvector chunks, and generate a cited answer."""
     try:
-        extra_kwargs: dict[str, Any] = {"images": payload.images} if payload.images else {}
+        workspace_id = x_workspace_id.strip() if x_workspace_id and x_workspace_id.strip() else None
+        extra_kwargs: dict[str, Any] = {}
+        if payload.images:
+            extra_kwargs["images"] = payload.images
+        if workspace_id:
+            extra_kwargs["workspace_id"] = workspace_id
         return await answer_question(
             db,
             question=payload.question,
@@ -57,10 +63,16 @@ async def query_rag(
 async def stream_rag(
     payload: RagQueryRequest,
     db: Annotated[AsyncSession, Depends(get_db)],
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-Id", max_length=64)] = None,
 ) -> StreamingResponse:
     """Stream status updates, retrieved chunks, LLM answer tokens, and cited sources."""
 
-    extra_kwargs: dict[str, Any] = {"images": payload.images} if payload.images else {}
+    workspace_id = x_workspace_id.strip() if x_workspace_id and x_workspace_id.strip() else None
+    extra_kwargs: dict[str, Any] = {}
+    if payload.images:
+        extra_kwargs["images"] = payload.images
+    if workspace_id:
+        extra_kwargs["workspace_id"] = workspace_id
 
     async def event_stream() -> AsyncIterator[str]:
         async for item in stream_answer_question(

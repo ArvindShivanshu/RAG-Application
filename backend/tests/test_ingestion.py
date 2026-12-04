@@ -28,6 +28,7 @@ from app.ingestion_service import (
     InvalidDocumentError,
     UnsupportedFileTypeError,
     _build_embedding_batches,
+    delete_document,
     extract_documents,
     generate_embeddings,
     ingest_file,
@@ -548,3 +549,55 @@ def test_extract_documents_handles_real_world_csv_encodings_delimiters_and_edge_
     multi_chunks = split_documents(multi_docs)
     assert len(multi_chunks) >= 2
     assert all("| id | name | team |" in chunk.page_content for chunk in multi_chunks)
+
+
+@pytest.mark.asyncio
+async def test_ingest_file_persists_workspace_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "embedding_dimensions", 4)
+    db = _FakeAsyncSession()
+    embeddings = _FakeEmbeddings(dims=4)
+
+    doc = await ingest_file(
+        db,  # type: ignore[arg-type]
+        filename="private.txt",
+        content_type="text/plain",
+        data=b"Private device notes for workspace isolation.",
+        workspace_id="device-a",
+        embeddings_client=embeddings,
+    )
+    assert doc.workspace_id == "device-a"
+
+
+@pytest.mark.asyncio
+async def test_delete_document_blocks_cross_workspace_deletion() -> None:
+    doc_id = uuid.uuid4()
+    doc = Document(
+        id=doc_id,
+        workspace_id="device-a",
+        filename="private.txt",
+        content_type="text/plain",
+        file_size_bytes=10,
+        status=DocumentStatus.INDEXED.value,
+        chunk_count=1,
+        source_metadata={},
+    )
+
+    class _IsolationSession:
+        def __init__(self) -> None:
+            self.deleted = False
+
+        async def get(self, model: Any, key: Any) -> Any:
+            return doc if key == doc_id else None
+
+        async def execute(self, stmt: Any) -> Any:
+            self.deleted = True
+            return None
+
+        async def commit(self) -> None:
+            return None
+
+    db = _IsolationSession()
+    assert await delete_document(db, doc_id, workspace_id="device-b") is False  # type: ignore[arg-type]
+    assert db.deleted is False
+    assert await delete_document(db, doc_id, workspace_id="device-a") is True  # type: ignore[arg-type]
+    assert db.deleted is True

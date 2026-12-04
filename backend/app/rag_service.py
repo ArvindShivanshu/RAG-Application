@@ -559,6 +559,7 @@ async def _retrieve_leading_chunks(
     db: AsyncSession,
     *,
     document_ids: Sequence[uuid.UUID] | None = None,
+    workspace_id: str | None = None,
     limit: int = 3,
 ) -> list[RetrievedChunk]:
     """Fetch opening chunks (lowest chunk_index) to ground broad document-overview queries."""
@@ -570,6 +571,8 @@ async def _retrieve_leading_chunks(
         .join(Document, DocumentChunk.document_id == Document.id)
         .where(Document.status == DocumentStatus.INDEXED.value)
     )
+    if workspace_id is not None:
+        stmt = stmt.where(Document.workspace_id == workspace_id)
     if document_ids is not None:
         stmt = stmt.where(Document.id.in_(document_ids))
     stmt = stmt.order_by(DocumentChunk.chunk_index.asc()).limit(limit)
@@ -601,6 +604,7 @@ async def retrieve_relevant_chunks(
     *,
     top_k: int | None = None,
     document_ids: Sequence[uuid.UUID] | None = None,
+    workspace_id: str | None = None,
 ) -> list[RetrievedChunk]:
     """Perform cosine similarity search in PostgreSQL via pgvector and return top-k chunks."""
     if document_ids is not None and len(document_ids) == 0:
@@ -614,6 +618,8 @@ async def retrieve_relevant_chunks(
         .join(Document, DocumentChunk.document_id == Document.id)
         .where(Document.status == DocumentStatus.INDEXED.value)
     )
+    if workspace_id is not None:
+        stmt = stmt.where(Document.workspace_id == workspace_id)
     if document_ids is not None:
         stmt = stmt.where(Document.id.in_(document_ids))
     stmt = stmt.order_by(distance_expr.asc()).limit(limit)
@@ -918,6 +924,7 @@ async def _prepare_rag_context(
     document_ids: Sequence[uuid.UUID] | None,
     embeddings_client: Embeddings | None,
     images: Sequence[ImageAttachment] = (),
+    workspace_id: str | None = None,
 ) -> tuple[list[RetrievedChunk], list[BaseMessage]]:
     """Validate question, embed query, retrieve top-k chunks, and build chat messages."""
     cleaned_question = question.strip()
@@ -939,6 +946,7 @@ async def _prepare_rag_context(
         query_vector,
         top_k=top_k,
         document_ids=document_ids,
+        **({"workspace_id": workspace_id} if workspace_id is not None else {}),
     )
     if is_overview and chunks:
         effective_limit = top_k if top_k is not None else settings.rag_top_k
@@ -946,6 +954,7 @@ async def _prepare_rag_context(
         leading = await _retrieve_leading_chunks(
             db,
             document_ids=document_ids,
+            **({"workspace_id": workspace_id} if workspace_id is not None else {}),
             limit=max_leading,
         )
         chunks = _merge_unique_chunks(leading, chunks, limit=effective_limit)
@@ -977,6 +986,7 @@ async def answer_question(
     top_k: int | None = None,
     document_ids: Sequence[uuid.UUID] | None = None,
     images: Sequence[ImageAttachment] = (),
+    workspace_id: str | None = None,
     embeddings_client: Embeddings | None = None,
     chat_model: BaseChatModel | None = None,
 ) -> RagQueryResponse:
@@ -1001,6 +1011,7 @@ async def answer_question(
         document_ids=document_ids,
         embeddings_client=embeddings_client,
         images=images,
+        workspace_id=workspace_id,
     )
 
     if not chunks and not images:
@@ -1031,6 +1042,7 @@ async def stream_answer_question(
     top_k: int | None = None,
     document_ids: Sequence[uuid.UUID] | None = None,
     images: Sequence[ImageAttachment] = (),
+    workspace_id: str | None = None,
     embeddings_client: Embeddings | None = None,
     chat_model: BaseChatModel | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
@@ -1067,6 +1079,7 @@ async def stream_answer_question(
             document_ids=document_ids,
             embeddings_client=embeddings_client,
             images=images,
+            workspace_id=workspace_id,
         )
         if not chunks and not images:
             empty_answer = _build_no_chunks_reply(effective_text or effective_question)

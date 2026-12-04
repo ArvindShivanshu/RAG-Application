@@ -830,6 +830,7 @@ async def ingest_file(
     filename: str | None,
     content_type: str | None,
     data: bytes,
+    workspace_id: str | None = None,
     embeddings_client: Embeddings | None = None,
 ) -> Document:
     """Extract, split, embed, and persist an uploaded document and its vector chunks."""
@@ -840,6 +841,7 @@ async def ingest_file(
         "file_type": extension,
     }
     document = Document(
+        workspace_id=workspace_id,
         filename=safe_name,
         content_type=(content_type or "application/octet-stream").strip(),
         file_size_bytes=len(data),
@@ -909,24 +911,35 @@ async def list_documents(
     *,
     limit: int = 50,
     offset: int = 0,
+    workspace_id: str | None = None,
 ) -> tuple[list[Document], int]:
     """Return uploaded documents ordered newest-first along with total count."""
-    total_result = await db.execute(select(func.count(Document.id)))
+    count_stmt = select(func.count(Document.id))
+    docs_stmt = select(Document)
+    if workspace_id is not None:
+        count_stmt = count_stmt.where(Document.workspace_id == workspace_id)
+        docs_stmt = docs_stmt.where(Document.workspace_id == workspace_id)
+
+    total_result = await db.execute(count_stmt)
     total = int(total_result.scalar_one())
 
     docs_result = await db.execute(
-        select(Document)
-        .order_by(Document.uploaded_at.desc())
-        .offset(offset)
-        .limit(limit)
+        docs_stmt.order_by(Document.uploaded_at.desc()).offset(offset).limit(limit)
     )
     return list(docs_result.scalars().all()), total
 
 
-async def delete_document(db: AsyncSession, document_id: uuid.UUID) -> bool:
+async def delete_document(
+    db: AsyncSession,
+    document_id: uuid.UUID,
+    *,
+    workspace_id: str | None = None,
+) -> bool:
     """Delete a single uploaded document and its vector chunks. Returns True if found."""
     doc = await db.get(Document, document_id)
     if doc is None:
+        return False
+    if workspace_id is not None and doc.workspace_id != workspace_id:
         return False
 
     await db.execute(delete(DocumentChunk).where(DocumentChunk.document_id == document_id))
@@ -936,14 +949,27 @@ async def delete_document(db: AsyncSession, document_id: uuid.UUID) -> bool:
     return True
 
 
-async def clear_documents(db: AsyncSession) -> int:
-    """Delete all uploaded documents and vector chunks, returning deleted document count."""
-    total_result = await db.execute(select(func.count(Document.id)))
-    total = int(total_result.scalar_one())
-
-    if total > 0:
-        await db.execute(delete(DocumentChunk))
-        await db.execute(delete(Document))
+async def clear_documents(
+    db: AsyncSession,
+    *,
+    workspace_id: str | None = None,
+) -> int:
+    """Delete uploaded documents (scoped by workspace_id if provided), returning count."""
+    if workspace_id is not None:
+        doc_ids_result = await db.execute(
+            select(Document.id).where(Document.workspace_id == workspace_id)
+        )
+        doc_ids = list(doc_ids_result.scalars().all())
+        total = len(doc_ids)
+        if total > 0:
+            await db.execute(delete(DocumentChunk).where(DocumentChunk.document_id.in_(doc_ids)))
+            await db.execute(delete(Document).where(Document.id.in_(doc_ids)))
+    else:
+        total_result = await db.execute(select(func.count(Document.id)))
+        total = int(total_result.scalar_one())
+        if total > 0:
+            await db.execute(delete(DocumentChunk))
+            await db.execute(delete(Document))
     await db.commit()
-    logger.info("Cleared all uploaded documents (%d removed)", total)
+    logger.info("Cleared uploaded documents (%d removed)", total)
     return total

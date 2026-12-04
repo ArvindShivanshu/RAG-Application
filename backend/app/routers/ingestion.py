@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -52,9 +52,12 @@ async def _read_upload_bounded(upload: UploadFile, max_bytes: int) -> bytes:
 async def upload_document(
     file: Annotated[UploadFile, File(...)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-Id", max_length=64)] = None,
 ) -> DocumentRead:
     """Accept an uploaded file, extract text, chunk, embed, and store in PostgreSQL."""
     max_bytes = settings.max_upload_size_mb * 1024 * 1024
+    workspace_id = x_workspace_id.strip() if x_workspace_id and x_workspace_id.strip() else None
+    extra_kwargs: dict[str, Any] = {"workspace_id": workspace_id} if workspace_id else {}
     try:
         validate_filename_and_extension(file.filename)
         data = await _read_upload_bounded(file, max_bytes)
@@ -63,6 +66,7 @@ async def upload_document(
             filename=file.filename,
             content_type=file.content_type,
             data=data,
+            **extra_kwargs,
         )
     except IngestionError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
@@ -81,9 +85,12 @@ async def get_documents(
     db: Annotated[AsyncSession, Depends(get_db)],
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-Id", max_length=64)] = None,
 ) -> DocumentListResponse:
     """List ingested documents ordered by upload timestamp (newest first)."""
-    documents, total = await list_documents(db, limit=limit, offset=offset)
+    workspace_id = x_workspace_id.strip() if x_workspace_id and x_workspace_id.strip() else None
+    extra_kwargs: dict[str, Any] = {"workspace_id": workspace_id} if workspace_id else {}
+    documents, total = await list_documents(db, limit=limit, offset=offset, **extra_kwargs)
     return DocumentListResponse(
         documents=[DocumentRead.model_validate(doc) for doc in documents],
         total=total,
@@ -97,9 +104,12 @@ async def get_documents(
 )
 async def clear_all_documents(
     db: Annotated[AsyncSession, Depends(get_db)],
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-Id", max_length=64)] = None,
 ) -> DocumentDeleteResponse:
-    """Remove every uploaded document and vector chunk from PostgreSQL."""
-    deleted_count = await clear_documents(db)
+    """Remove uploaded documents and vector chunks from PostgreSQL."""
+    workspace_id = x_workspace_id.strip() if x_workspace_id and x_workspace_id.strip() else None
+    extra_kwargs: dict[str, Any] = {"workspace_id": workspace_id} if workspace_id else {}
+    deleted_count = await clear_documents(db, **extra_kwargs)
     return DocumentDeleteResponse(deleted_count=deleted_count)
 
 
@@ -111,9 +121,12 @@ async def clear_all_documents(
 async def remove_document(
     document_id: uuid.UUID,
     db: Annotated[AsyncSession, Depends(get_db)],
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-Id", max_length=64)] = None,
 ) -> DocumentDeleteResponse:
     """Remove one uploaded document and its chunks by ID."""
-    deleted = await delete_document(db, document_id)
+    workspace_id = x_workspace_id.strip() if x_workspace_id and x_workspace_id.strip() else None
+    extra_kwargs: dict[str, Any] = {"workspace_id": workspace_id} if workspace_id else {}
+    deleted = await delete_document(db, document_id, **extra_kwargs)
     if not deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

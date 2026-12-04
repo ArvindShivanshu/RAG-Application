@@ -11,10 +11,31 @@ import type {
 } from "../types/rag";
 
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
+const WORKSPACE_ID_STORAGE_KEY = "rag_workspace_id_v1";
+
+export function getWorkspaceId(): string {
+  try {
+    const existing = window.localStorage.getItem(WORKSPACE_ID_STORAGE_KEY);
+    if (existing && existing.trim()) return existing.trim();
+    const generated =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `ws-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    window.localStorage.setItem(WORKSPACE_ID_STORAGE_KEY, generated);
+    return generated;
+  } catch {
+    return "default-session";
+  }
+}
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
   timeout: 60000,
+});
+
+apiClient.interceptors.request.use((config) => {
+  config.headers.set("X-Workspace-Id", getWorkspaceId());
+  return config;
 });
 
 export async function fetchHealth(): Promise<HealthStatus> {
@@ -108,6 +129,7 @@ export async function streamRag(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      "X-Workspace-Id": getWorkspaceId(),
     },
     body: JSON.stringify({
       question,

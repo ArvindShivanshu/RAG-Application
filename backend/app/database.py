@@ -69,6 +69,17 @@ async def enable_pgvector(conn: AsyncConnection) -> None:
     await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
 
 
+async def _ensure_workspace_column(conn: AsyncConnection) -> None:
+    """Add workspace_id column/index on existing PostgreSQL deployments if missing."""
+    if getattr(getattr(conn, "dialect", None), "name", None) == "postgresql":
+        await conn.execute(
+            text("ALTER TABLE documents ADD COLUMN IF NOT EXISTS workspace_id VARCHAR(64)")
+        )
+        await conn.execute(
+            text("CREATE INDEX IF NOT EXISTS ix_documents_workspace_id ON documents (workspace_id)")
+        )
+
+
 async def init_db(target_engine: AsyncEngine | None = None) -> None:
     """Enable pgvector and create ORM tables if they do not exist."""
     global _db_initialized
@@ -79,6 +90,7 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
         async with db_engine.begin() as conn:
             await enable_pgvector(conn)
             await conn.run_sync(Base.metadata.create_all)
+            await _ensure_workspace_column(conn)
     except SQLAlchemyError:
         # Managed PostgreSQL roles may have pgvector pre-installed without
         # CREATE EXTENSION privileges; fall back if the extension already exists.
@@ -90,6 +102,7 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
                 raise
         async with db_engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            await _ensure_workspace_column(conn)
     if target_engine is None:
         _db_initialized = True
     logger.info("Initialized pgvector and database schema on %s", settings.masked_database_url)
