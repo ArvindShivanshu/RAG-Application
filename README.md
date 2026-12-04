@@ -1,4 +1,4 @@
-# Document Q&A — Full-Stack RAG Chatbot
+# pgvector RAG Engine
 
 A production-ready, Dockerized Retrieval-Augmented Generation (RAG) chatbot and knowledge-base assistant built with **React + TypeScript + Tailwind CSS**, **FastAPI**, **LangChain**, **pypdf**, **SQLAlchemy 2.0 (async)**, and **PostgreSQL 16 + pgvector**.
 
