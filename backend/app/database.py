@@ -125,6 +125,28 @@ async def close_db(target_engine: AsyncEngine | None = None) -> None:
     await db_engine.dispose()
 
 
+def _format_db_init_error(exc: Exception) -> str:
+    """Return a clear, credential-free database error diagnostic for HTTP 503 responses."""
+    masked = settings.masked_database_url
+    raw_msg = str(exc).lower()
+    if _is_serverless_runtime() and ("@localhost:" in masked or "@127.0.0.1:" in masked):
+        return (
+            "No cloud database configured (DATABASE_URL is not set; defaulting to localhost). "
+            "Add DATABASE_URL or POSTGRES_URL pointing to Neon/Supabase PostgreSQL with pgvector "
+            "in Vercel Environment Variables and redeploy."
+        )
+    if "extension" in raw_msg and "vector" in raw_msg:
+        return (
+            f"The pgvector extension is not enabled on {masked}. "
+            "Run 'CREATE EXTENSION IF NOT EXISTS vector;' in your Postgres SQL editor."
+        )
+    return (
+        f"Database connection failed ({type(exc).__name__}) for {masked}. "
+        "Verify DATABASE_URL / POSTGRES_URL points to a reachable PostgreSQL instance "
+        "with pgvector enabled."
+    )
+
+
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     """Yield an async database session for FastAPI request dependencies."""
     if not _db_initialized:
@@ -134,10 +156,7 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
             logger.warning("Lazy database initialization failed (%s)", type(exc).__name__)
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=(
-                    "Database unavailable or pgvector extension not enabled. "
-                    "Verify DATABASE_URL / POSTGRES_URL points to PostgreSQL with pgvector."
-                ),
+                detail=_format_db_init_error(exc),
             ) from exc
 
     async with AsyncSessionLocal() as session:

@@ -108,6 +108,8 @@ class Settings(BaseSettings):
             "POSTGRES_URL",
             "DATABASE_URL_UNPOOLED",
             "POSTGRES_URL_NON_POOLING",
+            "NEON_DATABASE_URL",
+            "SUPABASE_POSTGRES_URL",
         ),
     )
 
