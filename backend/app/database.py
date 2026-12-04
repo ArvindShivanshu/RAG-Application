@@ -8,6 +8,7 @@ from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from typing import Any
 
+from fastapi import HTTPException, status
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import (
@@ -23,6 +24,7 @@ from sqlalchemy.pool import NullPool
 from app.config import settings
 
 logger = logging.getLogger(__name__)
+_db_initialized = False
 
 
 def _is_serverless_runtime() -> bool:
@@ -37,6 +39,7 @@ class Base(DeclarativeBase):
 _engine_kwargs: dict[str, Any] = {"echo": settings.db_echo}
 if _is_serverless_runtime():
     _engine_kwargs["poolclass"] = NullPool
+    _engine_kwargs["connect_args"] = {"statement_cache_size": 0, "timeout": 8}
 else:
     _engine_kwargs["pool_pre_ping"] = True
     _engine_kwargs["pool_size"] = settings.db_pool_size
@@ -68,12 +71,27 @@ async def enable_pgvector(conn: AsyncConnection) -> None:
 
 async def init_db(target_engine: AsyncEngine | None = None) -> None:
     """Enable pgvector and create ORM tables if they do not exist."""
+    global _db_initialized
     import app.models  # noqa: F401
 
     db_engine = target_engine or engine
-    async with db_engine.begin() as conn:
-        await enable_pgvector(conn)
-        await conn.run_sync(Base.metadata.create_all)
+    try:
+        async with db_engine.begin() as conn:
+            await enable_pgvector(conn)
+            await conn.run_sync(Base.metadata.create_all)
+    except SQLAlchemyError:
+        # Managed PostgreSQL roles may have pgvector pre-installed without
+        # CREATE EXTENSION privileges; fall back if the extension already exists.
+        async with db_engine.connect() as check_conn:
+            ext_check = await check_conn.execute(
+                text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
+            )
+            if ext_check.scalar_one_or_none() is None:
+                raise
+        async with db_engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+    if target_engine is None:
+        _db_initialized = True
     logger.info("Initialized pgvector and database schema on %s", settings.masked_database_url)
 
 
@@ -109,5 +127,18 @@ async def close_db(target_engine: AsyncEngine | None = None) -> None:
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     """Yield an async database session for FastAPI request dependencies."""
+    if not _db_initialized:
+        try:
+            await init_db()
+        except (SQLAlchemyError, OSError) as exc:
+            logger.warning("Lazy database initialization failed (%s)", type(exc).__name__)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=(
+                    "Database unavailable or pgvector extension not enabled. "
+                    "Verify DATABASE_URL / POSTGRES_URL points to PostgreSQL with pgvector."
+                ),
+            ) from exc
+
     async with AsyncSessionLocal() as session:
         yield session

@@ -10,6 +10,7 @@ from typing import Any
 from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import settings
 from app.database import check_db_health, close_db, init_db
@@ -27,7 +28,14 @@ logger = logging.getLogger(__name__)
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Run startup database initialization (pgvector) and clean shutdown."""
     logger.info("Starting %s (%s)", settings.app_name, settings.environment)
-    await init_db()
+    try:
+        await init_db()
+    except (SQLAlchemyError, OSError) as exc:
+        logger.warning(
+            "Startup database initialization deferred (%s) for %s",
+            type(exc).__name__,
+            settings.masked_database_url,
+        )
     try:
         yield
     finally:

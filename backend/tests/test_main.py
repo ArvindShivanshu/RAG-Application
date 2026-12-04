@@ -69,3 +69,28 @@ def test_root_health_check_degraded_when_db_unavailable(monkeypatch: pytest.Monk
     assert body["status"] == "degraded"
     assert body["database"] == "unavailable"
     assert body["pgvector_enabled"] is False
+
+
+def test_lifespan_survives_db_startup_failure_and_reports_degraded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sqlalchemy.exc import OperationalError
+
+    async def failing_init_db() -> None:
+        raise OperationalError("CREATE EXTENSION", {}, Exception("connection refused"))
+
+    async def fake_close_db() -> None:
+        return None
+
+    async def fake_check_db_health() -> DatabaseHealth:
+        return DatabaseHealth(connected=False, pgvector_enabled=False, pgvector_version=None)
+
+    monkeypatch.setattr(main, "init_db", failing_init_db)
+    monkeypatch.setattr(main, "close_db", fake_close_db)
+    monkeypatch.setattr(main, "check_db_health", fake_check_db_health)
+
+    with TestClient(main.app) as client:
+        response = client.get("/api/health")
+
+    assert response.status_code == 503
+    assert response.json()["database"] == "unavailable"

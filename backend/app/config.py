@@ -103,7 +103,12 @@ class Settings(BaseSettings):
 
     database_url: SecretStr = Field(
         default=SecretStr("postgresql+asyncpg://postgres:postgres@localhost:5432/rag_db"),
-        validation_alias=AliasChoices("DATABASE_URL", "POSTGRES_URL"),
+        validation_alias=AliasChoices(
+            "DATABASE_URL",
+            "POSTGRES_URL",
+            "DATABASE_URL_UNPOOLED",
+            "POSTGRES_URL_NON_POOLING",
+        ),
     )
 
     llm_provider: Literal["gemini", "openai"] = Field(

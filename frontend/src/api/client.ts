@@ -18,7 +18,9 @@ export const apiClient = axios.create({
 });
 
 export async function fetchHealth(): Promise<HealthStatus> {
-  const { data } = await apiClient.get<HealthStatus>("/health");
+  const { data } = await apiClient.get<HealthStatus>("/health", {
+    validateStatus: (status) => status === 200 || status === 503,
+  });
   return data;
 }
 
@@ -179,15 +181,20 @@ export async function streamRag(
 
 export function extractErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
-    const detail = error.response?.data?.detail;
-    if (typeof detail === "string" && detail.trim()) {
-      return detail;
+    const data = error.response?.data as
+      | { detail?: unknown; error?: { message?: unknown } }
+      | undefined;
+    if (typeof data?.detail === "string" && data.detail.trim()) {
+      return data.detail;
     }
     if (error.response?.status === 413) {
       return "File exceeds the server upload payload limit (4.5 MB on Vercel serverless deployments). Try a smaller or split file.";
     }
     if (error.response?.status === 504) {
       return "The upload timed out on the server while indexing. Try a smaller document.";
+    }
+    if (typeof data?.error?.message === "string" && data.error.message.trim()) {
+      return `${data.error.message} (HTTP ${error.response?.status ?? 500})`;
     }
     if (error.message) {
       return error.message;
