@@ -11,6 +11,7 @@ import {
   PanelLeft,
   Plus,
   Search,
+  Share2,
   Square,
   SquarePen,
   Sun,
@@ -83,6 +84,9 @@ interface ChatPanelProps {
   onSendQuestion: (question: string, images?: ImageAttachment[]) => Promise<void>;
   onStopStreaming: () => void;
   onNewChat: () => void;
+  onShareChat?: () => Promise<boolean>;
+  isSharedView?: boolean;
+  onExitSharedView?: () => void;
 }
 
 const SUGGESTION_CHIPS = [
@@ -163,10 +167,14 @@ export function ChatPanel({
   onSendQuestion,
   onStopStreaming,
   onNewChat,
+  onShareChat,
+  isSharedView = false,
+  onExitSharedView,
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
   const [pendingImages, setPendingImages] = useState<ImageAttachment[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [shareState, setShareState] = useState<"idle" | "copying" | "copied">("idle");
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -394,18 +402,67 @@ export function ChatPanel({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          {(messages.length > 0 || indexedDocCount > 0) && (
-            <button
-              type="button"
-              onClick={onNewChat}
-              disabled={isQuerying}
-              title="New chat"
-              aria-label="New chat"
-              className="inline-flex h-8 items-center gap-1.5 rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white px-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-50 sm:px-2.5 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
-            >
-              <SquarePen className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">New chat</span>
-            </button>
+          {isSharedView ? (
+            <>
+              <span className="hidden rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-medium text-zinc-600 sm:inline-flex dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-zinc-300">
+                Shared · Read-only
+              </span>
+              {onExitSharedView && (
+                <button
+                  type="button"
+                  onClick={onExitSharedView}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white px-2.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-200 dark:hover:bg-white/[0.08] dark:hover:text-white"
+                >
+                  <SquarePen className="h-3.5 w-3.5" />
+                  <span>Start your own</span>
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              {messages.length > 0 && !isQuerying && onShareChat && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (shareState === "copying") return;
+                    setShareState("copying");
+                    const ok = await onShareChat();
+                    setShareState(ok ? "copied" : "idle");
+                    if (ok) {
+                      window.setTimeout(() => setShareState("idle"), 2000);
+                    }
+                  }}
+                  title="Copy shareable chat link"
+                  aria-label="Share chat"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white px-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 sm:px-2.5 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
+                >
+                  {shareState === "copied" ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-500" />
+                      <span className="hidden sm:inline">Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Share2 className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Share</span>
+                    </>
+                  )}
+                </button>
+              )}
+              {(messages.length > 0 || indexedDocCount > 0) && (
+                <button
+                  type="button"
+                  onClick={onNewChat}
+                  disabled={isQuerying}
+                  title="New chat"
+                  aria-label="New chat"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white px-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-50 sm:px-2.5 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
+                >
+                  <SquarePen className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">New chat</span>
+                </button>
+              )}
+            </>
           )}
           <button
             type="button"
@@ -557,7 +614,7 @@ export function ChatPanel({
                               </div>
                             )}
 
-                            {!entry.isStreaming && parsed.followUp && (
+                            {!isSharedView && !entry.isStreaming && parsed.followUp && (
                               <div className="mt-2.5 border-t border-zinc-200/80 pt-2.5 dark:border-white/[0.08]">
                                 <button
                                   type="button"
@@ -584,7 +641,7 @@ export function ChatPanel({
         </div>
       </div>
 
-      {messages.length > 0 && (
+      {messages.length > 0 && !isSharedView && (
         <div className="shrink-0 border-t border-zinc-200 bg-white px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-8 sm:py-3.5 dark:border-white/[0.08] dark:bg-[#09090b]">
           {renderComposer()}
         </div>

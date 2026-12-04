@@ -17,7 +17,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from app import main
 from app.config import settings
 from app.database import get_db
-from app.models import DocumentChunk
+from app.models import DocumentChunk, SharedChat
 from app.rag_service import (
     FALLBACK_INSUFFICIENT_CONTEXT,
     RagConfigurationError,
@@ -882,3 +882,52 @@ async def test_answer_question_passes_multimodal_image_even_without_chunks() -> 
     assert isinstance(last_msg.content, list)
     assert last_msg.content[0]["type"] == "text"
     assert last_msg.content[1]["type"] == "image_url"
+
+
+def test_share_chat_endpoints_roundtrip_and_404() -> None:
+    store: dict[str, SharedChat] = {}
+
+    class _ShareSession:
+        def add(self, obj: SharedChat) -> None:
+            from datetime import UTC, datetime
+
+            if getattr(obj, "created_at", None) is None:
+                obj.created_at = datetime.now(UTC)
+            store[obj.id] = obj
+
+        async def commit(self) -> None:
+            return None
+
+        async def get(self, model: Any, key: str) -> SharedChat | None:
+            return store.get(key)
+
+    async def override_get_db() -> Any:
+        yield _ShareSession()
+
+    main.app.dependency_overrides[get_db] = override_get_db
+    try:
+        with TestClient(main.app) as client:
+            create_res = client.post(
+                "/api/rag/share",
+                json={
+                    "title": "Carbon Architecture",
+                    "messages": [
+                        {"id": "u1", "role": "user", "content": "Explain it"},
+                        {"id": "a1", "role": "assistant", "content": "Here is the flow."},
+                    ],
+                },
+            )
+            assert create_res.status_code == 201
+            share_id = create_res.json()["share_id"]
+            assert len(share_id) >= 8
+
+            get_res = client.get(f"/api/rag/share/{share_id}")
+            assert get_res.status_code == 200
+            body = get_res.json()
+            assert body["title"] == "Carbon Architecture"
+            assert len(body["messages"]) == 2
+
+            missing_res = client.get("/api/rag/share/does-not-exist")
+            assert missing_res.status_code == 404
+    finally:
+        main.app.dependency_overrides.clear()

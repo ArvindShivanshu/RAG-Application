@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
+  createSharedChat,
   deleteDocument,
   extractErrorMessage,
   fetchChatTitle,
   fetchDocuments,
   fetchHealth,
+  fetchSharedChat,
   streamRag,
   uploadDocument,
 } from "./api/client";
@@ -196,17 +198,17 @@ export function App() {
     initialStateRef.current = loadStoredChatState();
   }
 
-const THEME_STORAGE_KEY = "rag_theme_v1";
+  const THEME_STORAGE_KEY = "rag_theme_v1";
 
-function loadStoredTheme(): "light" | "dark" {
-  try {
-    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (raw === "light" || raw === "dark") return raw;
-  } catch {
-    // Ignore storage errors
+  function loadStoredTheme(): "light" | "dark" {
+    try {
+      const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (raw === "light" || raw === "dark") return raw;
+    } catch {
+      // Ignore storage errors
+    }
+    return "dark";
   }
-  return "dark";
-}
 
   const [theme, setTheme] = useState<"light" | "dark">(() => loadStoredTheme());
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
@@ -223,11 +225,16 @@ function loadStoredTheme(): "light" | "dark" {
   const [isDraggingWindowFile, setIsDraggingWindowFile] = useState(false);
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [isQuerying, setIsQuerying] = useState(false);
+  const [sharedChat, setSharedChat] = useState<{
+    title: string;
+    messages: UiChatEntry[];
+  } | null>(null);
+  const [shareError, setShareError] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const dragCounterRef = useRef(0);
   const uploadDoneTimerRef = useRef<number | null>(null);
-  const uploadFilesRef = useRef<(files: FileList | File[]) => Promise<void>>(async () => {});
+  const uploadFilesRef = useRef<(files: FileList | File[]) => Promise<void>>(async () => { });
   const chatsRef = useRef<ChatSession[]>(chats);
   chatsRef.current = chats;
   const titleRequestsRef = useRef<Set<string>>(new Set());
@@ -325,6 +332,29 @@ function loadStoredTheme(): "light" | "dark" {
   }, []);
 
   useEffect(() => {
+    const shareId = new URLSearchParams(window.location.search).get("share")?.trim();
+    if (!shareId) return;
+    void (async () => {
+      try {
+        const data = await fetchSharedChat(shareId);
+        setSharedChat({
+          title: data.title,
+          messages: data.messages.map((m) => ({
+            id: m.id,
+            role: m.role,
+            content: m.content,
+            images: m.images,
+            sources: m.sources,
+            chunks: m.chunks,
+          })),
+        });
+      } catch (err) {
+        setShareError(extractErrorMessage(err));
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
     void loadDocuments();
     void loadHealth();
   }, [loadDocuments, loadHealth]);
@@ -414,14 +444,14 @@ function loadStoredTheme(): "light" | "dark" {
           prev.map((chat) =>
             chat.id === targetChatId && !chat.documentIds.includes(uploaded.id)
               ? {
-                  ...chat,
-                  title:
-                    !chat.titleGenerated && chat.title === "New chat"
-                      ? humanizeFilename(uploaded.filename)
-                      : chat.title,
-                  documentIds: [uploaded.id, ...chat.documentIds],
-                  updatedAt: new Date().toISOString(),
-                }
+                ...chat,
+                title:
+                  !chat.titleGenerated && chat.title === "New chat"
+                    ? humanizeFilename(uploaded.filename)
+                    : chat.title,
+                documentIds: [uploaded.id, ...chat.documentIds],
+                updatedAt: new Date().toISOString(),
+              }
               : chat
           )
         );
@@ -597,10 +627,10 @@ function loadStoredTheme(): "light" | "dark" {
         prev.map((chat) =>
           chat.id === targetChatId
             ? {
-                ...chat,
-                documentIds: chat.documentIds.filter((id) => id !== documentId),
-                updatedAt: new Date().toISOString(),
-              }
+              ...chat,
+              documentIds: chat.documentIds.filter((id) => id !== documentId),
+              updatedAt: new Date().toISOString(),
+            }
             : chat
         )
       );
@@ -750,12 +780,12 @@ function loadStoredTheme(): "light" | "dark" {
         msgs.map((msg) =>
           msg.id === assistantId
             ? {
-                ...msg,
-                content: completedAnswer,
-                sources: finalPayload?.sources ?? [],
-                chunks: finalPayload?.chunks ?? earlyChunks,
-                isStreaming: false,
-              }
+              ...msg,
+              content: completedAnswer,
+              sources: finalPayload?.sources ?? [],
+              chunks: finalPayload?.chunks ?? earlyChunks,
+              isStreaming: false,
+            }
             : msg
         )
       );
@@ -830,11 +860,11 @@ function loadStoredTheme(): "light" | "dark" {
               msgs.map((msg) =>
                 msg.id === assistantId
                   ? {
-                      ...msg,
-                      content: detail,
-                      isStreaming: false,
-                      isError: true,
-                    }
+                    ...msg,
+                    content: detail,
+                    isStreaming: false,
+                    isError: true,
+                  }
                   : msg
               )
             );
@@ -859,12 +889,12 @@ function loadStoredTheme(): "light" | "dark" {
           msgs.map((msg) =>
             msg.id === assistantId
               ? {
-                  ...msg,
-                  content: partial,
-                  chunks: earlyChunks,
-                  sources: [],
-                  isStreaming: false,
-                }
+                ...msg,
+                content: partial,
+                chunks: earlyChunks,
+                sources: [],
+                isStreaming: false,
+              }
               : msg
           )
         );
@@ -873,11 +903,11 @@ function loadStoredTheme(): "light" | "dark" {
           msgs.map((msg) =>
             msg.id === assistantId
               ? {
-                  ...msg,
-                  content: extractErrorMessage(error),
-                  isStreaming: false,
-                  isError: true,
-                }
+                ...msg,
+                content: extractErrorMessage(error),
+                isStreaming: false,
+                isError: true,
+              }
               : msg
           )
         );
@@ -891,9 +921,73 @@ function loadStoredTheme(): "light" | "dark" {
 
   const indexedDocCount = activeDocuments.filter((doc) => doc.status === "indexed").length;
   const aiConfigured = health ? (health.ai_configured ?? health.openai_configured) : true;
+  const handleShareChat = async (): Promise<boolean> => {
+    const shareable = activeChat.messages
+      .filter((m) => !m.isError && !m.isStreaming)
+      .map((m) => ({
+        id: m.id,
+        role: m.role,
+        content: m.content,
+        ...(m.images && m.images.length > 0 ? { images: m.images } : {}),
+        ...(m.sources && m.sources.length > 0 ? { sources: m.sources } : {}),
+        ...(m.chunks && m.chunks.length > 0 ? { chunks: m.chunks } : {}),
+      }));
+    if (shareable.length === 0) return false;
+    try {
+      const shareId = await createSharedChat(activeChat.title, shareable);
+      const url = `${window.location.origin}/?share=${encodeURIComponent(shareId)}`;
+      await navigator.clipboard.writeText(url);
+      return true;
+    } catch (error) {
+      setUploadError(extractErrorMessage(error));
+      return false;
+    }
+  };
+
+  const handleExitSharedView = () => {
+    setSharedChat(null);
+    setShareError(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("share");
+    window.history.replaceState({}, "", url.pathname + url.search);
+  };
+
   const hasSidebarAlert = Boolean(
     uploadError || (health && (health.status !== "ok" || health.database !== "connected" || !aiConfigured))
   );
+
+  if (sharedChat || shareError) {
+    return (
+      <div className="relative flex h-dvh w-full overflow-hidden bg-white text-zinc-950 dark:bg-[#09090b] dark:text-zinc-100">
+        {shareError ? (
+          <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
+            <p className="text-sm font-medium text-rose-600 dark:text-rose-400">{shareError}</p>
+            <button
+              type="button"
+              onClick={handleExitSharedView}
+              className="mt-4 rounded-[var(--rb-r-md)] border border-zinc-200 bg-zinc-50 px-3.5 py-1.5 text-xs font-medium text-zinc-900 transition hover:bg-zinc-100 dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-zinc-100 dark:hover:bg-white/[0.1]"
+            >
+              Go to Knowledge Base
+            </button>
+          </div>
+        ) : (
+          <ChatPanel
+            chatTitle={sharedChat?.title || "Shared chat"}
+            messages={sharedChat?.messages ?? []}
+            isQuerying={false}
+            indexedDocCount={0}
+            theme={theme}
+            onToggleTheme={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+            onSendQuestion={async () => {}}
+            onStopStreaming={() => {}}
+            onNewChat={handleExitSharedView}
+            isSharedView
+            onExitSharedView={handleExitSharedView}
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="relative flex h-dvh w-full overflow-hidden bg-white text-zinc-950 dark:bg-[#09090b] dark:text-zinc-100">
@@ -962,6 +1056,7 @@ function loadStoredTheme(): "light" | "dark" {
         onSendQuestion={handleSendQuestion}
         onStopStreaming={handleStopStreaming}
         onNewChat={handleNewChat}
+        onShareChat={handleShareChat}
       />
     </div>
   );

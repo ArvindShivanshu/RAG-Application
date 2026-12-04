@@ -116,6 +116,43 @@ export async function fetchChatTitle(
   return data.title;
 }
 
+export interface SharedChatPayload {
+  share_id: string;
+  title: string;
+  messages: Array<{
+    id: string;
+    role: "user" | "assistant";
+    content: string;
+    images?: Array<{ id: string; name: string; data_url: string }>;
+    sources?: Array<{
+      document_id: string;
+      filename: string;
+      chunk_indices: number[];
+      max_similarity_score: number;
+    }>;
+    chunks?: RetrievedChunk[];
+  }>;
+  created_at: string;
+}
+
+export async function createSharedChat(
+  title: string,
+  messages: SharedChatPayload["messages"]
+): Promise<string> {
+  const { data } = await apiClient.post<{ share_id: string }>("/rag/share", {
+    title,
+    messages,
+  });
+  return data.share_id;
+}
+
+export async function fetchSharedChat(shareId: string): Promise<SharedChatPayload> {
+  const { data } = await apiClient.get<SharedChatPayload>(
+    `/rag/share/${encodeURIComponent(shareId)}`
+  );
+  return data;
+}
+
 export interface StreamRagCallbacks {
   onStatus?: (stage: StreamStage) => void;
   onContext?: (chunks: RetrievedChunk[]) => void;

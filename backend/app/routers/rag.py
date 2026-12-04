@@ -3,21 +3,31 @@
 from __future__ import annotations
 
 import json
+import secrets
 from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
+from app.models import SharedChat
 from app.rag_service import (
     RagError,
     answer_question,
     generate_chat_title,
     stream_answer_question,
 )
-from app.schemas import ChatTitleRequest, ChatTitleResponse, RagQueryRequest, RagQueryResponse
+from app.schemas import (
+    ChatTitleRequest,
+    ChatTitleResponse,
+    RagQueryRequest,
+    RagQueryResponse,
+    ShareChatRequest,
+    ShareChatResponse,
+    SharedChatRead,
+)
 
 router = APIRouter(prefix="/api/rag", tags=["rag"])
 
@@ -107,3 +117,49 @@ async def create_chat_title(payload: ChatTitleRequest) -> ChatTitleResponse:
         filenames=payload.filenames,
     )
     return ChatTitleResponse(title=title)
+
+
+@router.post(
+    "/share",
+    response_model=ShareChatResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a read-only shareable snapshot of a chat conversation",
+)
+async def create_shared_chat(
+    payload: ShareChatRequest,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> ShareChatResponse:
+    """Persist an immutable chat snapshot and return its public share ID."""
+    share_id = secrets.token_urlsafe(9)
+    record = SharedChat(
+        id=share_id,
+        title=payload.title.strip() or "Shared chat",
+        messages=[msg.model_dump(mode="json") for msg in payload.messages],
+    )
+    db.add(record)
+    await db.commit()
+    return ShareChatResponse(share_id=share_id)
+
+
+@router.get(
+    "/share/{share_id}",
+    response_model=SharedChatRead,
+    summary="Fetch a read-only shared chat snapshot by ID",
+)
+async def get_shared_chat(
+    share_id: str,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> SharedChatRead:
+    """Return a previously shared chat conversation."""
+    record = await db.get(SharedChat, share_id)
+    if record is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Shared chat link not found or expired.",
+        )
+    return SharedChatRead(
+        share_id=record.id,
+        title=record.title,
+        messages=record.messages,  # type: ignore[arg-type]
+        created_at=record.created_at,
+    )

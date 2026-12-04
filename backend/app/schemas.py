@@ -138,3 +138,36 @@ class ChatTitleResponse(BaseModel):
     """Concise generated title for a chat conversation."""
 
     title: str
+
+
+class SharedChatMessage(BaseModel):
+    """Serializable message entry stored in a read-only shared chat snapshot."""
+
+    id: str = Field(min_length=1, max_length=120)
+    role: Literal["user", "assistant"]
+    content: str = Field(default="", max_length=50000)
+    images: list[ImageAttachment] = Field(default_factory=list, max_length=4)
+    sources: list[CitedSource] = Field(default_factory=list)
+    chunks: list[RetrievedChunk] = Field(default_factory=list)
+
+
+class ShareChatRequest(BaseModel):
+    """Payload to create a read-only shareable link for a chat conversation."""
+
+    title: str = Field(default="Shared chat", max_length=200)
+    messages: list[SharedChatMessage] = Field(min_length=1, max_length=200)
+
+
+class ShareChatResponse(BaseModel):
+    """Identifier returned when creating a shareable chat link."""
+
+    share_id: str
+
+
+class SharedChatRead(BaseModel):
+    """Read-only shared chat snapshot returned to link viewers."""
+
+    share_id: str
+    title: str
+    messages: list[SharedChatMessage]
+    created_at: datetime
