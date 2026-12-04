@@ -182,7 +182,6 @@ export function App() {
   const [activeChatId, setActiveChatId] = useState<string>(initialStateRef.current.activeChatId);
   const [allDocuments, setAllDocuments] = useState<DocumentRecord[]>([]);
   const [uploadingFiles, setUploadingFiles] = useState<string[]>([]);
-  const [loadingDocs, setLoadingDocs] = useState(false);
   const [deletingDocId, setDeletingDocId] = useState<string | null>(null);
   const [clearingDocs, setClearingDocs] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -255,7 +254,6 @@ export function App() {
   }, [allDocuments, activeChat.documentIds]);
 
   const loadDocuments = useCallback(async () => {
-    setLoadingDocs(true);
     try {
       const response = await fetchDocuments();
       setAllDocuments(response.documents);
@@ -274,8 +272,6 @@ export function App() {
       }
     } catch (error) {
       setUploadError(extractErrorMessage(error));
-    } finally {
-      setLoadingDocs(false);
     }
   }, []);
 
@@ -835,7 +831,6 @@ export function App() {
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
         isQuerying={isQuerying}
         uploadingFiles={uploadingFiles}
-        loadingDocs={loadingDocs}
         deletingDocId={deletingDocId}
         clearingDocs={clearingDocs}
         health={health}
@@ -855,11 +850,9 @@ export function App() {
           setIsMobileSidebarOpen(false);
         }}
         onDeleteChat={(chatId) => void handleDeleteChat(chatId)}
-        onRefresh={async () => {
-          await Promise.all([loadDocuments(), loadHealth()]);
-        }}
       />
       <ChatPanel
+        chatTitle={activeChat.title}
         messages={activeChat.messages}
         isQuerying={isQuerying}
         indexedDocCount={indexedDocCount}

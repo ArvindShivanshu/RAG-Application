@@ -501,3 +501,50 @@ def test_extract_documents_supports_docx_pptx_xlsx_csv_html_and_json() -> None:
         extract_documents("broken.json", ".json", b"{bad json")
     with pytest.raises(UnsupportedFileTypeError, match=r"\.docx"):
         validate_upload_metadata("legacy.doc", 512)
+
+
+def test_extract_documents_handles_real_world_csv_encodings_delimiters_and_edge_cases() -> None:
+    # Windows-1252 / Latin-1 CSV from Excel with currency and accented characters
+    cp1252_csv = "item,price\nCafé Latte,€4.50\n".encode("cp1252")
+    cp1252_docs = extract_documents("sales.csv", ".csv", cp1252_csv)
+    assert "| Café Latte | €4.50 |" in cp1252_docs[0].page_content
+
+    # BOMless UTF-16LE CSV
+    utf16_csv = "name,role\nAlice,Admin\n".encode("utf-16-le")
+    utf16_docs = extract_documents("staff_utf16.csv", ".csv", utf16_csv)
+    assert "| Alice | Admin |" in utf16_docs[0].page_content
+
+    # Legacy Mac CR-only line endings + embedded NUL byte
+    mac_csv = b"name,role\rAlice\x00,Admin\rBob,User\r"
+    mac_docs = extract_documents("mac.csv", ".csv", mac_csv)
+    assert "| Alice | Admin |" in mac_docs[0].page_content
+    assert "| Bob | User |" in mac_docs[0].page_content
+
+    # Semicolon delimiter and Excel sep= directive
+    semi_docs = extract_documents("eu.csv", ".csv", b"name;role\nAlice;Admin\n")
+    assert "| name | role |" in semi_docs[0].page_content
+    assert "| Alice | Admin |" in semi_docs[0].page_content
+
+    sep_docs = extract_documents("sep.csv", ".csv", b"sep=;\nname;role\nBob;Editor\n")
+    assert "sep=" not in sep_docs[0].page_content
+    assert "| Bob | Editor |" in sep_docs[0].page_content
+
+    # Wide field >128KB (exceeds Python default csv.field_size_limit) and unclosed quotes
+    large_cell = b"id,payload\n1," + (b"x" * 160_000) + b"\n"
+    large_docs = extract_documents("wide.csv", ".csv", large_cell)
+    assert len(split_documents(large_docs)) > 1
+
+    bad_quote_docs = extract_documents("quotes.csv", ".csv", b'id,note\n1,"unclosed\n2,ok\n')
+    assert "unclosed" in bad_quote_docs[0].page_content
+
+    # Binary payload disguised as .csv fails cleanly as InvalidDocumentError
+    fake_png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + (b"\x01\x02\x03\x04" * 30)
+    with pytest.raises(InvalidDocumentError):
+        extract_documents("image.csv", ".csv", fake_png)
+
+    # Multi-chunk CSV splits into header-preserving documents
+    rows = ["id,name,team"] + [f"{i},User {i},Platform" for i in range(90)]
+    multi_docs = extract_documents("team.csv", ".csv", "\n".join(rows).encode("utf-8"))
+    multi_chunks = split_documents(multi_docs)
+    assert len(multi_chunks) >= 2
+    assert all("| id | name | team |" in chunk.page_content for chunk in multi_chunks)

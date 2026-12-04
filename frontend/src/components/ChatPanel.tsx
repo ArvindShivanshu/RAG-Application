@@ -22,6 +22,7 @@ import { FILE_EXT_PATTERN, FormattedAnswer } from "./FormattedAnswer";
 const FOLLOWUP_CITATION_RE = new RegExp(`\\s*\\[[^\\]\\n]+\\.${FILE_EXT_PATTERN}\\]`, "gi");
 
 interface ChatPanelProps {
+  chatTitle: string;
   messages: UiChatEntry[];
   isQuerying: boolean;
   indexedDocCount: number;
@@ -100,6 +101,7 @@ function toFollowUpPrompt(crossQuestion: string): string {
 }
 
 export function ChatPanel({
+  chatTitle,
   messages,
   isQuerying,
   indexedDocCount,
@@ -238,8 +240,11 @@ export function ChatPanel({
             </button>
           )}
           <div className="flex min-w-0 items-baseline gap-2 sm:gap-3">
-            <h2 className="truncate text-sm font-medium text-zinc-950 dark:text-zinc-100">
-              Document Q&amp;A
+            <h2
+              title={chatTitle || "New chat"}
+              className="truncate text-sm font-medium text-zinc-950 dark:text-zinc-100"
+            >
+              {chatTitle || "New chat"}
             </h2>
             <span className="shrink-0 text-[11px] text-zinc-500 sm:text-xs">
               {indexedDocCount}{" "}

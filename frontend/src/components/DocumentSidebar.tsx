@@ -8,8 +8,6 @@ import {
   Loader2,
   MessageSquare,
   Plus,
-  RefreshCw,
-  SquarePen,
   Trash2,
   X,
 } from "lucide-react";
@@ -24,7 +22,6 @@ interface DocumentSidebarProps {
   onCloseMobile: () => void;
   isQuerying: boolean;
   uploadingFiles: string[];
-  loadingDocs: boolean;
   deletingDocId: string | null;
   clearingDocs: boolean;
   health: HealthStatus | null;
@@ -38,7 +35,6 @@ interface DocumentSidebarProps {
   onNewChat: () => void;
   onSelectChat: (chatId: string) => void;
   onDeleteChat: (chatId: string) => void;
-  onRefresh: () => Promise<void>;
 }
 
 function formatBytes(bytes: number): string {
@@ -96,7 +92,6 @@ export function DocumentSidebar({
   onCloseMobile,
   isQuerying,
   uploadingFiles,
-  loadingDocs,
   deletingDocId,
   clearingDocs,
   health,
@@ -110,7 +105,6 @@ export function DocumentSidebar({
   onNewChat,
   onSelectChat,
   onDeleteChat,
-  onRefresh,
 }: DocumentSidebarProps) {
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -177,49 +171,21 @@ export function DocumentSidebar({
               <h1 className="truncate text-sm font-medium tracking-tight text-zinc-950 dark:text-zinc-100">
                 Knowledge Base
               </h1>
-              <p className="flex items-center gap-1.5 truncate text-[11px] text-zinc-500">
+              <p className="truncate text-[11px] text-zinc-500">
                 <span className="md:hidden">Assistant</span>
-                <span className="hidden truncate md:inline">Document assistant</span>
-                {health?.status === "ok" && health.database === "connected" && aiReady && (
-                  <span className="inline-flex shrink-0 items-center gap-1 text-emerald-700 dark:text-emerald-400">
-                    <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                    Online
-                  </span>
-                )}
+                <span className="hidden md:inline">Document assistant</span>
               </p>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-            <button
-              type="button"
-              onClick={onNewChat}
-              disabled={isQuerying}
-              title="New chat"
-              aria-label="New chat"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-50 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-400 dark:hover:bg-white/[0.08] dark:hover:text-zinc-100"
-            >
-              <SquarePen className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => void onRefresh()}
-              disabled={loadingDocs || clearingDocs}
-              title="Refresh documents"
-              aria-label="Refresh documents"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-50 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-400 dark:hover:bg-white/[0.08] dark:hover:text-zinc-100"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loadingDocs ? "animate-spin" : ""}`} />
-            </button>
-            <button
-              type="button"
-              onClick={onCloseMobile}
-              title="Close sidebar"
-              aria-label="Close sidebar"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 md:hidden dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-400 dark:hover:bg-white/[0.08] dark:hover:text-zinc-100"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            title="Close sidebar"
+            aria-label="Close sidebar"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 md:hidden dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-400 dark:hover:bg-white/[0.08] dark:hover:text-zinc-100"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
 
         {(!health || health.status !== "ok" || health.database !== "connected" || !aiReady) && (

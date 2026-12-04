@@ -171,25 +171,65 @@ def _clean_text(text: str) -> str:
     return cleaned.strip()
 
 
+def _looks_binary_text(text: str) -> bool:
+    """Return True when decoded text contains excessive non-whitespace control characters."""
+    if not text:
+        return False
+    sample = text[:4096]
+    control_count = sum(
+        1 for ch in sample if ord(ch) < 32 and ch not in ("\n", "\r", "\t")
+    )
+    return (control_count / len(sample)) > 0.05
+
+
 def _decode_text_bytes(data: bytes) -> str:
-    """Decode UTF-8 (with optional BOM) or UTF-16 bytes into clean plain text."""
+    """Decode UTF-8 (with BOM), UTF-16 (with/without BOM), or Windows-1252/Latin-1 bytes."""
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         try:
-            return data.decode("utf-16")
+            decoded = data.decode("utf-16")
+            return decoded.replace("\x00", "")
         except UnicodeDecodeError as exc:
             raise InvalidDocumentError("Uploaded UTF-16 file could not be decoded.") from exc
-    try:
-        return data.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise InvalidDocumentError("Uploaded text file must be valid UTF-8 or UTF-16.") from exc
+
+    # Heuristic for BOMless UTF-16 exports containing frequent NUL padding bytes.
+    if len(data) >= 4 and len(data) % 2 == 0 and b"\x00" in data[:128]:
+        sample = data[:512]
+        even_nulls = sum(1 for i in range(0, len(sample), 2) if sample[i] == 0)
+        odd_nulls = sum(1 for i in range(1, len(sample), 2) if sample[i] == 0)
+        half = max(1, len(sample) // 2)
+        if odd_nulls / half > 0.4:
+            try:
+                return data.decode("utf-16-le").replace("\x00", "")
+            except UnicodeDecodeError:
+                pass
+        if even_nulls / half > 0.4:
+            try:
+                return data.decode("utf-16-be").replace("\x00", "")
+            except UnicodeDecodeError:
+                pass
+
+    for encoding in ("utf-8-sig", "cp1252", "latin-1"):
+        try:
+            decoded = data.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+        cleaned = decoded.replace("\x00", "")
+        if _looks_binary_text(cleaned):
+            raise InvalidDocumentError(
+                "Uploaded file appears to be binary rather than readable text."
+            )
+        return cleaned
+
+    raise InvalidDocumentError("Uploaded text file could not be decoded as readable text.")
 
 
-def _format_markdown_table(
+def _format_markdown_table_blocks(
     raw_rows: Sequence[Sequence[Any]],
     *,
     max_rows_per_block: int = 25,
-) -> str:
-    """Format tabular rows into header-preserving Markdown table block(s)."""
+    max_chars_per_block: int | None = None,
+) -> list[str]:
+    """Format tabular rows into one or more header-preserving Markdown table blocks."""
     cleaned_rows: list[list[str]] = []
     for row in raw_rows:
         cells = [
@@ -202,24 +242,53 @@ def _format_markdown_table(
             cleaned_rows.append(cells)
 
     if not cleaned_rows:
-        return ""
+        return []
 
     col_count = max(len(r) for r in cleaned_rows)
     padded = [r + [""] * (col_count - len(r)) for r in cleaned_rows]
     if len(padded) == 1:
-        return " | ".join(c for c in padded[0] if c)
+        single = " | ".join(c for c in padded[0] if c)
+        return [single] if single else []
 
     headers = padded[0]
     header_line = "| " + " | ".join(headers) + " |"
     divider_line = "| " + " | ".join(["---"] * col_count) + " |"
+    header_overhead = len(header_line) + len(divider_line) + 2
     data_rows = padded[1:]
 
     blocks: list[str] = []
-    for start in range(0, len(data_rows), max_rows_per_block):
-        batch = data_rows[start : start + max_rows_per_block]
-        row_lines = ["| " + " | ".join(row) + " |" for row in batch]
-        blocks.append("\n".join([header_line, divider_line, *row_lines]))
-    return "\n\n".join(blocks)
+    batch: list[str] = []
+    batch_chars = header_overhead
+
+    for row in data_rows:
+        row_line = "| " + " | ".join(row) + " |"
+        exceeds_rows = len(batch) >= max_rows_per_block
+        exceeds_chars = (
+            max_chars_per_block is not None
+            and batch
+            and batch_chars + len(row_line) + 1 > max_chars_per_block
+        )
+        if exceeds_rows or exceeds_chars:
+            blocks.append("\n".join([header_line, divider_line, *batch]))
+            batch = []
+            batch_chars = header_overhead
+        batch.append(row_line)
+        batch_chars += len(row_line) + 1
+
+    if batch:
+        blocks.append("\n".join([header_line, divider_line, *batch]))
+    return blocks
+
+
+def _format_markdown_table(
+    raw_rows: Sequence[Sequence[Any]],
+    *,
+    max_rows_per_block: int = 25,
+) -> str:
+    """Format tabular rows into header-preserving Markdown table block(s)."""
+    return "\n\n".join(
+        _format_markdown_table_blocks(raw_rows, max_rows_per_block=max_rows_per_block)
+    )
 
 
 def _extract_pdf_documents(filename: str, extension: str, data: bytes) -> list[LangChainDocument]:
@@ -390,26 +459,86 @@ def _extract_xlsx_documents(
     return documents
 
 
+def _set_safe_csv_field_limit(target_bytes: int = 10 * 1024 * 1024) -> None:
+    """Ensure csv.field_size_limit accommodates wide text/JSON cells without overflowing."""
+    current = csv.field_size_limit()
+    if current >= target_bytes:
+        return
+    limit = target_bytes
+    while limit > current:
+        try:
+            csv.field_size_limit(limit)
+            return
+        except OverflowError:
+            limit //= 2
+
+
+def _detect_csv_delimiter(text: str, extension: str) -> tuple[str, str]:
+    """Resolve delimiter (honoring Excel 'sep=<char>' directive and common delimiters)."""
+    default_delim = "\t" if extension == ".tsv" else ","
+    lines = text.splitlines()
+    if lines:
+        sep_match = re.match(r"^\s*sep=([^\s\w]|\\t|\t)\s*$", lines[0], re.IGNORECASE)
+        if sep_match:
+            raw_sep = sep_match.group(1)
+            explicit_delim = "\t" if raw_sep.lower() == "\\t" else raw_sep
+            remaining = "\n".join(lines[1:])
+            return explicit_delim, remaining
+
+    if extension == ".tsv":
+        return "\t", text
+
+    sample = "\n".join(line for line in lines[:20] if line.strip())[:4096]
+    if sample:
+        try:
+            dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
+            return dialect.delimiter, text
+        except csv.Error:
+            pass
+
+    return default_delim, text
+
+
 def _extract_delimited_documents(
     filename: str,
     extension: str,
     data: bytes,
 ) -> list[LangChainDocument]:
-    """Extract CSV or TSV rows into header-preserving Markdown table blocks."""
-    decoded = _decode_text_bytes(data)
-    delimiter = "\t" if extension == ".tsv" else ","
-    rows = list(csv.reader(io.StringIO(decoded), delimiter=delimiter))
-    table_md = _format_markdown_table(rows)
-    cleaned = _clean_text(table_md)
-    if not cleaned:
+    """Extract CSV or TSV rows into header-preserving, chunk-sized Markdown table documents."""
+    decoded = _decode_text_bytes(data).replace("\x00", "").replace("\r\n", "\n").replace("\r", "\n")
+    if not decoded.strip():
         raise InvalidDocumentError("Uploaded delimited file contains no extractable data.")
 
-    return [
+    _set_safe_csv_field_limit()
+    delimiter, csv_body = _detect_csv_delimiter(decoded, extension)
+
+    try:
+        rows = list(csv.reader(io.StringIO(csv_body), delimiter=delimiter))
+    except csv.Error:
+        rows = [
+            line.split(delimiter)
+            for line in csv_body.splitlines()
+            if line.strip()
+        ]
+
+    max_block_chars = max(400, settings.chunk_size - 40)
+    blocks = _format_markdown_table_blocks(
+        rows,
+        max_rows_per_block=30,
+        max_chars_per_block=max_block_chars,
+    )
+    documents = [
         LangChainDocument(
             page_content=cleaned,
             metadata={"source": filename, "file_type": extension},
         )
+        for block in blocks
+        if (cleaned := _clean_text(block))
     ]
+    if not documents:
+        raise InvalidDocumentError("Uploaded delimited file contains no extractable data.")
+
+    return documents
 
 
 class _ReadableHTMLParser(HTMLParser):
