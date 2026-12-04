@@ -133,7 +133,10 @@ _DOC_OVERVIEW_RE = re.compile(
     rf")",
     re.IGNORECASE,
 )
-_CITATION_TAG_RE = re.compile(rf"\[([^\]\n]+\.{_DOC_EXT_PATTERN})\](?!\()", re.IGNORECASE)
+_CITATION_TAG_RE = re.compile(
+    rf"\[([^\]\n|]+\.{_DOC_EXT_PATTERN})(?:\s*\|[^\]\n]+)?\](?!\()",
+    re.IGNORECASE,
+)
 _LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+")
 _TABLE_DIVIDER_RE = re.compile(
     r"^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*(?::?-{2,}:?\s*\|?)?\s*$"

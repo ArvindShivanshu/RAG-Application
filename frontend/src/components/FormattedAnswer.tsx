@@ -19,15 +19,19 @@ interface FormattedAnswerProps {
 
 export const FILE_EXT_PATTERN =
   "(?:pdf|docx|pptx|xlsx|csv|tsv|txt|md|markdown|rst|html?|json|xml|ya?ml|log)";
+const CITE_LOC_SUFFIX = "(?:\\s*\\|\\s*[^\\]\\n]+)?";
 
 const INLINE_REGEX = new RegExp(
-  `(\`[^\`]+\`|\\*\\*[^*\\n]+\\*\\*|\\$(?![\\s),.;:])[^$\\n]*?(?<![\\s\\\\])\\$|\\\\\\([^)\\n]+\\\\\\)|\\s*\\[[^\\]\\n]+\\.${FILE_EXT_PATTERN}\\](?!\\()(?:\\s*[.,;:!?])?)`,
+  `(\`[^\`]+\`|\\*\\*[^*\\n]+\\*\\*|\\$(?![\\s),.;:])[^$\\n]*?(?<![\\s\\\\])\\$|\\\\\\([^)\\n]+\\\\\\)|\\s*\\[[^\\]\\n]+\\.${FILE_EXT_PATTERN}${CITE_LOC_SUFFIX}\\](?!\\()(?:\\s*[.,;:!?])?)`,
   "gi"
 );
 
-const CITATION_TAG_RE = new RegExp(`\\[([^\\]\\n]+\\.${FILE_EXT_PATTERN})\\](?!\\()`, "gi");
+const CITATION_TAG_RE = new RegExp(
+  `\\[([^\\]\\n|]+\\.${FILE_EXT_PATTERN})${CITE_LOC_SUFFIX}\\](?!\\()`,
+  "gi"
+);
 const CITE_TOKEN_RE = new RegExp(
-  `^(\\s*)\\[([^\\]\\n]+\\.${FILE_EXT_PATTERN})\\](?:\\s*([.,;:!?]))?$`,
+  `^(\\s*)\\[([^\\]\\n|]+\\.${FILE_EXT_PATTERN})${CITE_LOC_SUFFIX}\\](?:\\s*([.,;:!?]))?$`,
   "i"
 );
 const SINGLE_FILE_RE = new RegExp(`\\.${FILE_EXT_PATTERN}$`, "i");
@@ -35,12 +39,12 @@ const SINGLE_FILE_RE = new RegExp(`\\.${FILE_EXT_PATTERN}$`, "i");
 function splitCitedFilenames(raw: string): string[] {
   const parts = raw
     .split(/,\s*/)
-    .map((p) => p.trim())
+    .map((p) => p.replace(/\s*\|.*$/, "").trim())
     .filter(Boolean);
   if (parts.length > 1 && parts.every((part) => SINGLE_FILE_RE.test(part))) {
     return parts;
   }
-  return [raw.trim()];
+  return [raw.replace(/\s*\|.*$/, "").trim()];
 }
 const LIST_ITEM_RE = /^\s*(?:[-*+]|\d+\.)\s+/;
 const TABLE_DIVIDER_RE = /^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*(?::?-{2,}:?\s*\|?)?\s*$/;
