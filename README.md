@@ -6,31 +6,31 @@ Upload **PDF, Word (`.docx`), PowerPoint (`.pptx`), Excel (`.xlsx`), CSV/TSV, HT
 
 ---
 
-## Visual Walkthrough & User Guide
+## How It Works (Visual Walkthrough)
 
-### Part 1: Morphing Upload Pill, Resizable Sidebar & Multimodal Chat
+### 1. Upload Documents, Scope Sources & Attach Images
 
-![Workspace walkthrough showing the Knowledge Base hero header, morphing upload pill, and image-enabled chat composer](./docs/images/01-upload-and-ask.png)
+![Workspace walkthrough with red numbered arrows showing the morphing upload pill (1), pinned sources (2), and image attachment composer (3)](./docs/images/01-upload-and-ask.png)
 
-1. **Drop, upload, or paste sources** — Drag-and-drop or click the morphing **`Drop file to upload`** pill (supports `.pdf`, `.docx`, `.pptx`, `.xlsx`, `.csv`, `.tsv`, `.txt`, `.md`, `.markdown`, `.rst`, `.html`, `.htm`, `.json`, `.xml`, `.yaml`, `.yml`, `.log`, up to `25 MB` each), or click the clipboard button to turn copied text or files into an indexed source.
-2. **Attach or paste images in chat** — Click **`Image`** or paste (`Cmd/Ctrl+V`) up to 4 images (`PNG`, `JPG`, `WEBP`, `GIF`) directly into the chat composer to analyze screenshots or diagrams alongside your pinned documents.
-3. **Resizable `Knowledge Base` sidebar & chat-scoped `Pinned sources`** — Drag the sidebar divider to resize, search sources or chats, collapse the sidebar, and scope each chat's retrieval via its pinned `document_ids`.
+1. **Upload or paste sources (`1`)** — Drop files onto the morphing **`Drop file to upload`** pill (`.pdf`, `.docx`, `.pptx`, `.xlsx`, `.csv`, `.tsv`, `.txt`, `.md`, `.html`, `.json`, `.yaml`, `.xml`, `.log`) or click the clipboard button to turn copied text/files into an indexed source.
+2. **Per-device `Pinned sources` (`2`)** — Each browser/device gets its own isolated workspace (`X-Workspace-Id`) and scopes each chat's retrieval strictly to the sources pinned to that thread.
+3. **Ask or attach images (`3`)** — Type a question or click **`Image`** (or paste with `Cmd/Ctrl+V`) to attach up to 4 images alongside your pinned documents.
 
 ---
 
-### Part 2: Interactive Generative UI Widgets, Citations & Follow-ups
+### 2. Interactive Diagrams, Simulators, Follow-ups & Saved History
 
-![Chat walkthrough showing interactive architecture diagram, domain-themed disruption simulator, and clickable follow-up prompts](./docs/images/02-generative-widgets.png)
+![Chat walkthrough with red numbered arrows showing interactive simulator sliders (4), clickable follow-up prompt (5), and saved chat history (6)](./docs/images/02-generative-widgets.png)
 
-4. **Interactive Generative UI widgets** — When answering architecture, roadmap, metric, or simulation questions, the assistant emits structured blocks (`diagram`, `calculator`, `chart`, `timeline`, `checklist`, `cards`) rendered as native light/dark interactive React components with domain-matched accent colors.
-5. **Inline source attribution (`[filename]`) & natural out-of-scope handling** — Grounded answers cite exact filenames beside supported facts; unrelated, credential, or conversational queries receive natural, context-aware responses without hallucinated citations.
-6. **Clickable suggested follow-ups (`↳ Would you like to know ...?`) & auto-titled history** — Click any follow-up pill to continue the thread, with sessions and pinned documents saved in `localStorage`.
+4. **Interactive visual widgets (`4`)** — Architecture, roadmap, metric, and simulation questions render directly as interactive diagrams, calculators/simulators, charts, timelines, checklists, and module cards with domain-matched accent colors and `[filename]` source pills.
+5. **Clickable follow-up prompts (`5`)** — Click any `↳ Would you like to know ...?` suggestion to continue the conversation without retyping.
+6. **Auto-titled `Chat history` (`6`)** — Conversations automatically receive concise topic titles and persist locally together with each thread's pinned sources.
 
-### Part 3: Dark Mode, Roadmaps & Checklists
+### 3. Roadmaps, Checklists & Light/Dark Theme
 
-![Dark theme view rendering a 12-week Gantt timeline and interactive launch checklist](./docs/images/03-dark-mode-chat.png)
+![Light theme view with red arrow (7) pointing to the Light/Dark theme toggle above a 12-week timeline and interactive checklist](./docs/images/03-dark-mode-chat.png)
 
-All charts, timelines, checklists, diagrams, and citation pills adapt seamlessly between Light and Dark themes and mobile/desktop viewports.
+7. **Dark-first UI with instant Light/Dark toggle (`7`)** — Starts in Dark theme by default and switches cleanly between Dark and Light modes across all charts, timelines, checklists, and citations.
 
 ---
 
