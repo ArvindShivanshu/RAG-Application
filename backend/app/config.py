@@ -171,6 +171,14 @@ class Settings(BaseSettings):
         le=2.0,
         alias="OPENAI_CHAT_TEMPERATURE",
     )
+    groq_api_key: SecretStr = Field(
+        default=SecretStr(""),
+        alias="GROQ_API_KEY",
+    )
+    groq_chat_model: str = Field(
+        default="llama-3.3-70b-versatile",
+        alias="GROQ_CHAT_MODEL",
+    )
 
     rag_top_k: int = Field(default=6, ge=1, le=20, alias="RAG_TOP_K")
     cors_origins: Annotated[list[str], NoDecode] = Field(
@@ -254,6 +262,12 @@ class Settings(BaseSettings):
     def openai_configured(self) -> bool:
         """Return True when a non-placeholder OpenAI API key is configured."""
         raw_key = self.openai_api_key.get_secret_value().strip()
+        return raw_key.lower() not in _PLACEHOLDER_API_KEYS
+
+    @property
+    def groq_configured(self) -> bool:
+        """Return True when a non-placeholder Groq API key is configured."""
+        raw_key = self.groq_api_key.get_secret_value().strip()
         return raw_key.lower() not in _PLACEHOLDER_API_KEYS
 
     @property

@@ -125,14 +125,41 @@ def build_chat_model(model_name: str | None = None) -> BaseChatModel:
     )
 
 
+def _build_backup_provider_models() -> list[BaseChatModel]:
+    """Build cross-provider backup chat clients (OpenAI / Groq) when configured."""
+    backups: list[BaseChatModel] = []
+    if settings.llm_provider != "openai" and settings.openai_configured:
+        backups.append(
+            ChatOpenAI(
+                model=settings.openai_chat_model.strip(),
+                temperature=settings.openai_chat_temperature,
+                api_key=settings.openai_api_key.get_secret_value(),
+            )
+        )
+    if settings.groq_configured:
+        backups.append(
+            ChatOpenAI(
+                model=settings.groq_chat_model.strip(),
+                temperature=0.0,
+                api_key=settings.groq_api_key.get_secret_value(),
+                base_url="https://api.groq.com/openai/v1",
+            )
+        )
+    return backups
+
+
 def build_chat_candidates() -> list[BaseChatModel]:
     """Return ordered primary + fallback chat model clients for resilient generation."""
     if settings.llm_provider != "gemini":
-        return [build_chat_model()]
+        candidates: list[BaseChatModel] = [build_chat_model()]
+        candidates.extend(_build_backup_provider_models())
+        return candidates
 
     ordered_names: list[str] = []
     for name in [settings.gemini_chat_model, *settings.gemini_fallback_models]:
         cleaned = name.strip()
         if cleaned and cleaned not in ordered_names:
             ordered_names.append(cleaned)
-    return [build_chat_model(name) for name in ordered_names]
+    candidates = [build_chat_model(name) for name in ordered_names]
+    candidates.extend(_build_backup_provider_models())
+    return candidates

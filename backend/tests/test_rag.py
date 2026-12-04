@@ -931,3 +931,32 @@ def test_share_chat_endpoints_roundtrip_and_404() -> None:
             assert missing_res.status_code == 404
     finally:
         main.app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_answer_question_uses_extractive_backup_on_503() -> None:
+    class _OverloadedChatModel(_FakeChatModel):
+        def _generate(
+            self,
+            messages: list[BaseMessage],
+            stop: list[str] | None = None,
+            run_manager: CallbackManagerForLLMRun | None = None,
+            **kwargs: Any,
+        ) -> ChatResult:
+            raise genai_errors.ServerError(
+                503,
+                {"error": {"code": 503, "status": "UNAVAILABLE", "message": "High demand"}},
+            )
+
+    db = _FakeAsyncSession(_sample_rows())
+    embeddings = _FakeEmbeddings(dims=settings.openai_embedding_dimensions)
+    overloaded = _OverloadedChatModel(reply_text="", recorded_messages=[])
+
+    resp = await answer_question(
+        db,  # type: ignore[arg-type]
+        question="How does pgvector work?",
+        embeddings_client=embeddings,
+        chat_model=overloaded,
+    )
+    assert "temporarily experiencing high demand" in resp.answer
+    assert len(resp.sources) >= 1

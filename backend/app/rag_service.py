@@ -981,6 +981,20 @@ async def _prepare_rag_context(
     return chunks, messages
 
 
+def _build_extractive_fallback(chunks: Sequence[RetrievedChunk]) -> str:
+    """Return a clean cited extractive response when all LLM candidates are unavailable."""
+    lines = [
+        "The AI model is temporarily experiencing high demand, so here are the most relevant "
+        "excerpts directly from your uploaded documents:\n"
+    ]
+    for chunk in chunks[:3]:
+        excerpt = re.sub(r"\s+", " ", chunk.content).strip()
+        if len(excerpt) > 360:
+            excerpt = excerpt[:357].rsplit(" ", 1)[0] + "..."
+        lines.append(f"- {excerpt} [{chunk.filename}]")
+    return "\n".join(lines)
+
+
 def _resolve_chat_candidates(chat_model: BaseChatModel | None) -> list[BaseChatModel]:
     """Return explicit test chat model or configured primary+fallback provider clients."""
     if chat_model is not None:
@@ -1035,9 +1049,14 @@ async def answer_question(
         )
 
     candidates = _resolve_chat_candidates(chat_model)
-    response = await _invoke_with_fallback(candidates, messages)
-
-    answer = _normalize_rag_answer(_extract_answer_text(response.content))
+    try:
+        response = await _invoke_with_fallback(candidates, messages)
+        answer = _normalize_rag_answer(_extract_answer_text(response.content))
+    except RagExecutionError as exc:
+        if chunks and exc.status_code in {503, 504}:
+            answer = _build_extractive_fallback(chunks)
+        else:
+            raise
     sources = _build_cited_sources(answer, chunks)
 
     return RagQueryResponse(
@@ -1186,6 +1205,16 @@ async def stream_answer_question(
                 last_error,
                 operation="Chat generation",
             )
+            if chunks and status_code in {503, 504}:
+                fallback_answer = _build_extractive_fallback(chunks)
+                yield {"event": "token", "data": {"delta": fallback_answer}}
+                fallback_payload = RagQueryResponse(
+                    answer=fallback_answer,
+                    sources=_build_cited_sources(fallback_answer, chunks),
+                    chunks=chunks,
+                ).model_dump(mode="json")
+                yield {"event": "done", "data": fallback_payload}
+                return
             yield {"event": "error", "data": {"detail": message, "status_code": status_code}}
             return
 
