@@ -23,6 +23,18 @@ def test_database_url_normalization_and_sslmode() -> None:
     assert settings.openai_configured is True
     assert "sk-test-value-not-real" not in repr(settings)
 
+    neon_settings = Settings(
+        _env_file=None,
+        POSTGRES_URL=(
+            "postgresql://user:pass@ep-cool.neon.tech/neondb"
+            "?sslmode=require&channel_binding=require"
+        ),
+    )
+    assert (
+        neon_settings.sqlalchemy_database_url
+        == "postgresql+asyncpg://user:pass@ep-cool.neon.tech/neondb?ssl=require"
+    )
+
 
 def test_empty_database_url_rejected() -> None:
     with pytest.raises(ValidationError):

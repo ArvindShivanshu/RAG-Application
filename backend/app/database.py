@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -16,23 +18,31 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.pool import NullPool
 
 from app.config import settings
 
 logger = logging.getLogger(__name__)
 
 
+def _is_serverless_runtime() -> bool:
+    """Detect ephemeral serverless runtimes where persistent pooling leaks connections."""
+    return bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
+
+
 class Base(DeclarativeBase):
     """Base class for SQLAlchemy ORM models."""
 
 
-engine: AsyncEngine = create_async_engine(
-    settings.sqlalchemy_database_url,
-    echo=settings.db_echo,
-    pool_pre_ping=True,
-    pool_size=settings.db_pool_size,
-    max_overflow=settings.db_max_overflow,
-)
+_engine_kwargs: dict[str, Any] = {"echo": settings.db_echo}
+if _is_serverless_runtime():
+    _engine_kwargs["poolclass"] = NullPool
+else:
+    _engine_kwargs["pool_pre_ping"] = True
+    _engine_kwargs["pool_size"] = settings.db_pool_size
+    _engine_kwargs["max_overflow"] = settings.db_max_overflow
+
+engine: AsyncEngine = create_async_engine(settings.sqlalchemy_database_url, **_engine_kwargs)
 
 AsyncSessionLocal = async_sessionmaker(
     bind=engine,

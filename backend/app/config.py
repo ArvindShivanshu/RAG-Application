@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
@@ -35,6 +36,18 @@ _POSTGRES_SCHEMES = {
     "postgresql+psycopg",
     "postgresql+psycopg2",
 }
+_LIBPQ_UNSUPPORTED_ASYNCPG_PARAMS = frozenset(
+    {
+        "channel_binding",
+        "connect_timeout",
+        "gssencmode",
+        "krbsrvname",
+        "options",
+        "pgbouncer",
+        "service",
+        "target_session_attrs",
+    }
+)
 
 
 def _normalize_database_url(value: str | SecretStr) -> str:
@@ -54,10 +67,11 @@ def _normalize_database_url(value: str | SecretStr) -> str:
         has_ssl = any(k == "ssl" for k, _ in query_items)
         normalized_query: list[tuple[str, str]] = []
         for key, val in query_items:
-            if key == "sslmode":
+            lower_key = key.lower()
+            if lower_key == "sslmode":
                 if not has_ssl and val:
                     normalized_query.append(("ssl", val))
-            else:
+            elif lower_key not in _LIBPQ_UNSUPPORTED_ASYNCPG_PARAMS:
                 normalized_query.append((key, val))
         query = urlencode(normalized_query)
     else:
@@ -89,7 +103,7 @@ class Settings(BaseSettings):
 
     database_url: SecretStr = Field(
         default=SecretStr("postgresql+asyncpg://postgres:postgres@localhost:5432/rag_db"),
-        alias="DATABASE_URL",
+        validation_alias=AliasChoices("DATABASE_URL", "POSTGRES_URL"),
     )
 
     llm_provider: Literal["gemini", "openai"] = Field(
@@ -190,6 +204,18 @@ class Settings(BaseSettings):
                 return [str(item).strip() for item in parsed if str(item).strip()]
             return [item.strip() for item in raw.split(",") if item.strip()]
         return [str(item).strip() for item in value if str(item).strip()]
+
+    @field_validator("cors_origins", mode="after")
+    @classmethod
+    def _append_vercel_origins(cls, origins: list[str]) -> list[str]:
+        merged = list(origins)
+        for env_key in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+            host = os.getenv(env_key, "").strip().removeprefix("https://").removeprefix("http://")
+            if host:
+                origin = f"https://{host.rstrip('/')}"
+                if origin not in merged:
+                    merged.append(origin)
+        return merged
 
     @property
     def openai_embedding_dimensions(self) -> int:

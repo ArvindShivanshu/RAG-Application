@@ -107,7 +107,10 @@ export async function streamRag(
   });
 
   if (!response.ok || !response.body) {
-    let detail = `Request failed with status ${response.status}`;
+    let detail =
+      response.status === 504
+        ? "The request timed out on the server. Try a simpler question or smaller document."
+        : `Request failed with status ${response.status}`;
     try {
       const payload = (await response.json()) as { detail?: string };
       if (payload.detail) detail = payload.detail;
@@ -179,6 +182,12 @@ export function extractErrorMessage(error: unknown): string {
     const detail = error.response?.data?.detail;
     if (typeof detail === "string" && detail.trim()) {
       return detail;
+    }
+    if (error.response?.status === 413) {
+      return "File exceeds the server upload payload limit (4.5 MB on Vercel serverless deployments). Try a smaller or split file.";
+    }
+    if (error.response?.status === 504) {
+      return "The upload timed out on the server while indexing. Try a smaller document.";
     }
     if (error.message) {
       return error.message;

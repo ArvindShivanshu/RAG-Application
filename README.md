@@ -114,6 +114,17 @@ This project is designed not only as a standalone document assistant, but as a c
    curl http://localhost:8000/api/health
    ```
 
+### Deploy on Vercel (Services Preset)
+
+The root [`vercel.json`](./vercel.json) configures both the Vite frontend (`frontend/`) and FastAPI backend (`backend/`) in a single Vercel Project using **Vercel Services**:
+
+1. Import the repository on Vercel with **Root Directory `./`** and **Application Preset: `Services`**.
+2. Provision an external PostgreSQL database with `pgvector` enabled (for example **Neon** or **Supabase** from Vercel Marketplace).
+3. Add these **Environment Variables** in Vercel Project Settings:
+   - `DATABASE_URL` (or `POSTGRES_URL` from Neon/Supabase — `postgresql://...`, `sslmode`, and pooler parameters are normalized automatically for `asyncpg`)
+   - `GEMINI_API_KEY` (or set `LLM_PROVIDER=openai` with `OPENAI_API_KEY`)
+4. Deploy. Note that Vercel serverless request bodies are capped at **4.5 MB**; larger files (`> 4.5 MB`) require running the Docker Compose or container backend directly.
+
 ---
 
 ## Configuration Reference
@@ -159,6 +170,7 @@ All settings are loaded from `.env` via `backend/app/config.py`:
 ├── .env.example                 # Environment variable template (safe to commit)
 ├── .gitignore                   # Excludes .env, secrets, node_modules, caches, and build outputs
 ├── docker-compose.yml           # Orchestrates PostgreSQL 16 (pgvector), FastAPI, and Vite frontend
+├── vercel.json                  # Vercel Services multi-service config (Vite + FastAPI)
 ├── pyproject.toml               # Pytest and Ruff configuration
 ├── docs/
 │   └── images/                  # Walkthrough & dark mode screenshots for documentation
