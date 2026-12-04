@@ -62,10 +62,17 @@ export interface HealthStatus {
 
 export type StreamStage = "searching" | "generating";
 
+export interface ImageAttachment {
+  id: string;
+  name: string;
+  data_url: string;
+}
+
 export interface UiChatEntry {
   id: string;
   role: ChatRole;
   content: string;
+  images?: ImageAttachment[];
   sources?: CitedSource[];
   chunks?: RetrievedChunk[];
   isStreaming?: boolean;

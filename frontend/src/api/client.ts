@@ -101,7 +101,8 @@ export async function streamRag(
   chatHistory: ChatMessage[],
   callbacks: StreamRagCallbacks,
   signal?: AbortSignal,
-  documentIds?: string[]
+  documentIds?: string[],
+  images: Array<{ name?: string; data_url: string }> = []
 ): Promise<void> {
   const response = await fetch(`${API_BASE_URL}/rag/stream`, {
     method: "POST",
@@ -112,6 +113,7 @@ export async function streamRag(
       question,
       chat_history: chatHistory,
       ...(documentIds !== undefined ? { document_ids: documentIds } : {}),
+      ...(images.length > 0 ? { images } : {}),
     }),
     signal,
   });

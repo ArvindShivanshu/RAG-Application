@@ -17,6 +17,7 @@ import type {
   ChatSession,
   DocumentRecord,
   HealthStatus,
+  ImageAttachment,
   RagQueryResponse,
   RetrievedChunk,
   UiChatEntry,
@@ -675,14 +676,19 @@ export function App() {
     await cleanupOrphanedDocs(target.documentIds, nextChats);
   };
 
-  const handleSendQuestion = async (question: string) => {
+  const handleSendQuestion = async (question: string, images: ImageAttachment[] = []) => {
+    const trimmed = question.trim();
+    const attached = images ?? [];
+    if (!trimmed && attached.length === 0) return;
+
     const targetChatId = activeChat.id;
     const targetDocumentIds = [...activeChat.documentIds];
 
     const userEntry: UiChatEntry = {
       id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       role: "user",
-      content: question,
+      content: trimmed || "Analyze the attached image(s).",
+      ...(attached.length > 0 ? { images: attached } : {}),
     };
     const assistantId = `assistant-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const placeholderEntry: UiChatEntry = {
@@ -828,7 +834,8 @@ export function App() {
           },
         },
         controller.signal,
-        targetDocumentIds
+        targetDocumentIds,
+        attached.map(({ name, data_url }) => ({ name, data_url }))
       );
 
       if (!streamErrored && !streamFinished) {

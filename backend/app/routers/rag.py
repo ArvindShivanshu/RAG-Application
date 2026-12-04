@@ -38,11 +38,13 @@ async def query_rag(
 ) -> RagQueryResponse:
     """Embed the question, retrieve top-4 pgvector chunks, and generate a cited answer."""
     try:
+        extra_kwargs: dict[str, Any] = {"images": payload.images} if payload.images else {}
         return await answer_question(
             db,
             question=payload.question,
             chat_history=payload.chat_history,
             document_ids=payload.document_ids,
+            **extra_kwargs,
         )
     except RagError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
@@ -58,12 +60,15 @@ async def stream_rag(
 ) -> StreamingResponse:
     """Stream status updates, retrieved chunks, LLM answer tokens, and cited sources."""
 
+    extra_kwargs: dict[str, Any] = {"images": payload.images} if payload.images else {}
+
     async def event_stream() -> AsyncIterator[str]:
         async for item in stream_answer_question(
             db,
             question=payload.question,
             chat_history=payload.chat_history,
             document_ids=payload.document_ids,
+            **extra_kwargs,
         ):
             yield _format_sse(item["event"], item["data"])
 

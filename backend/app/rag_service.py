@@ -24,7 +24,7 @@ from app.ai_provider import (
 )
 from app.config import settings
 from app.models import Document, DocumentChunk, DocumentStatus
-from app.schemas import ChatMessage, CitedSource, RagQueryResponse, RetrievedChunk
+from app.schemas import ChatMessage, CitedSource, ImageAttachment, RagQueryResponse, RetrievedChunk
 
 logger = logging.getLogger(__name__)
 
@@ -644,9 +644,10 @@ def _build_messages(
     question: str,
     chunks: Sequence[RetrievedChunk],
     chat_history: Sequence[ChatMessage],
+    images: Sequence[ImageAttachment] = (),
 ) -> list[BaseMessage]:
     """Assemble strict system prompt, optional chat history, and current question."""
-    context_text = _format_context(chunks)
+    context_text = _format_context(chunks) if chunks else "(No document excerpts retrieved.)"
     messages: list[BaseMessage] = [
         SystemMessage(content=RAG_SYSTEM_PROMPT.replace("{context}", context_text))
     ]
@@ -655,7 +656,14 @@ def _build_messages(
             messages.append(HumanMessage(content=turn.content))
         else:
             messages.append(AIMessage(content=turn.content))
-    messages.append(HumanMessage(content=question))
+
+    if images:
+        user_content: list[dict[str, Any]] = [{"type": "text", "text": question}]
+        for img in images:
+            user_content.append({"type": "image_url", "image_url": {"url": img.data_url}})
+        messages.append(HumanMessage(content=user_content))
+    else:
+        messages.append(HumanMessage(content=question))
     return messages
 
 
@@ -909,17 +917,22 @@ async def _prepare_rag_context(
     top_k: int | None,
     document_ids: Sequence[uuid.UUID] | None,
     embeddings_client: Embeddings | None,
+    images: Sequence[ImageAttachment] = (),
 ) -> tuple[list[RetrievedChunk], list[BaseMessage]]:
     """Validate question, embed query, retrieve top-k chunks, and build chat messages."""
     cleaned_question = question.strip()
-    if not cleaned_question:
+    if not cleaned_question and not images:
         raise RagError("Question must not be empty.", status_code=400)
+    effective_question = cleaned_question or "Analyze the attached image(s)."
 
     if document_ids is not None and len(document_ids) == 0:
-        return [], []
+        messages = (
+            _build_messages(effective_question, [], chat_history, images=images) if images else []
+        )
+        return [], messages
 
-    is_overview = _is_document_overview_query(cleaned_question, chat_history)
-    retrieval_query = _build_retrieval_query(cleaned_question, chat_history)
+    is_overview = _is_document_overview_query(effective_question, chat_history)
+    retrieval_query = _build_retrieval_query(effective_question, chat_history)
     query_vector = await embed_query(retrieval_query, embeddings_client=embeddings_client)
     chunks = await retrieve_relevant_chunks(
         db,
@@ -938,7 +951,11 @@ async def _prepare_rag_context(
         chunks = _merge_unique_chunks(leading, chunks, limit=effective_limit)
 
     effective_history = () if is_overview else chat_history
-    messages = _build_messages(cleaned_question, chunks, effective_history) if chunks else []
+    messages = (
+        _build_messages(effective_question, chunks, effective_history, images=images)
+        if (chunks or images)
+        else []
+    )
     return chunks, messages
 
 
@@ -959,30 +976,36 @@ async def answer_question(
     chat_history: Sequence[ChatMessage] = (),
     top_k: int | None = None,
     document_ids: Sequence[uuid.UUID] | None = None,
+    images: Sequence[ImageAttachment] = (),
     embeddings_client: Embeddings | None = None,
     chat_model: BaseChatModel | None = None,
 ) -> RagQueryResponse:
     """Run the full RAG pipeline: embed query, retrieve top-k chunks, and generate answer."""
     cleaned_question = question.strip()
-    if not cleaned_question:
+    if not cleaned_question and not images:
         raise RagError("Question must not be empty.", status_code=400)
+    effective_question = cleaned_question or "Analyze the attached image(s)."
 
-    mode, effective_text = _classify_conversational_turn(cleaned_question, chat_history)
-    if mode == "chat" and effective_text is not None:
-        return RagQueryResponse(answer=effective_text, sources=[], chunks=[])
+    if not images:
+        mode, effective_text = _classify_conversational_turn(effective_question, chat_history)
+        if mode == "chat" and effective_text is not None:
+            return RagQueryResponse(answer=effective_text, sources=[], chunks=[])
+    else:
+        effective_text = None
 
     chunks, messages = await _prepare_rag_context(
         db,
-        question=effective_text or cleaned_question,
+        question=effective_text or effective_question,
         chat_history=chat_history,
         top_k=top_k,
         document_ids=document_ids,
         embeddings_client=embeddings_client,
+        images=images,
     )
 
-    if not chunks:
+    if not chunks and not images:
         return RagQueryResponse(
-            answer=_build_no_chunks_reply(effective_text or cleaned_question),
+            answer=_build_no_chunks_reply(effective_text or effective_question),
             sources=[],
             chunks=[],
         )
@@ -1007,40 +1030,46 @@ async def stream_answer_question(
     chat_history: Sequence[ChatMessage] = (),
     top_k: int | None = None,
     document_ids: Sequence[uuid.UUID] | None = None,
+    images: Sequence[ImageAttachment] = (),
     embeddings_client: Embeddings | None = None,
     chat_model: BaseChatModel | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """Stream RAG status, retrieved context, LLM tokens, and final citations as events."""
     cleaned_question = question.strip()
-    if not cleaned_question:
+    if not cleaned_question and not images:
         yield {
             "event": "error",
             "data": {"detail": "Question must not be empty.", "status_code": 400},
         }
         return
+    effective_question = cleaned_question or "Analyze the attached image(s)."
 
-    mode, effective_text = _classify_conversational_turn(cleaned_question, chat_history)
-    if mode == "chat" and effective_text is not None:
-        yield {"event": "status", "data": {"stage": "generating"}}
-        yield {"event": "token", "data": {"delta": effective_text}}
-        payload = RagQueryResponse(answer=effective_text, sources=[], chunks=[]).model_dump(
-            mode="json"
-        )
-        yield {"event": "done", "data": payload}
-        return
+    if not images:
+        mode, effective_text = _classify_conversational_turn(effective_question, chat_history)
+        if mode == "chat" and effective_text is not None:
+            yield {"event": "status", "data": {"stage": "generating"}}
+            yield {"event": "token", "data": {"delta": effective_text}}
+            payload = RagQueryResponse(answer=effective_text, sources=[], chunks=[]).model_dump(
+                mode="json"
+            )
+            yield {"event": "done", "data": payload}
+            return
+    else:
+        effective_text = None
 
     yield {"event": "status", "data": {"stage": "searching"}}
     try:
         chunks, messages = await _prepare_rag_context(
             db,
-            question=effective_text or cleaned_question,
+            question=effective_text or effective_question,
             chat_history=chat_history,
             top_k=top_k,
             document_ids=document_ids,
             embeddings_client=embeddings_client,
+            images=images,
         )
-        if not chunks:
-            empty_answer = _build_no_chunks_reply(effective_text or cleaned_question)
+        if not chunks and not images:
+            empty_answer = _build_no_chunks_reply(effective_text or effective_question)
             yield {"event": "status", "data": {"stage": "generating"}}
             yield {"event": "token", "data": {"delta": empty_answer}}
             empty_payload = RagQueryResponse(

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class DocumentRead(BaseModel):
@@ -53,20 +54,47 @@ class ChatMessage(BaseModel):
         return cleaned
 
 
+_IMAGE_DATA_URL_RE = re.compile(
+    r"^data:image/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$",
+    re.IGNORECASE,
+)
+
+
+class ImageAttachment(BaseModel):
+    """An inline base64 data-URL image attached to a chat query."""
+
+    name: str | None = Field(default=None, max_length=255)
+    data_url: str = Field(min_length=24, max_length=8_000_000)
+
+    @field_validator("data_url", mode="before")
+    @classmethod
+    def _validate_data_url(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not _IMAGE_DATA_URL_RE.match(cleaned):
+            raise ValueError("Image attachment must be a base64 PNG, JPEG, WEBP, or GIF data URL.")
+        return cleaned
+
+
 class RagQueryRequest(BaseModel):
     """Request body for querying the RAG pipeline."""
 
-    question: str = Field(min_length=1, max_length=4000)
+    question: str = Field(default="", max_length=4000)
     chat_history: list[ChatMessage] = Field(default_factory=list, max_length=20)
     document_ids: list[uuid.UUID] | None = None
+    images: list[ImageAttachment] = Field(default_factory=list, max_length=4)
 
     @field_validator("question", mode="before")
     @classmethod
     def _validate_question(cls, value: str) -> str:
-        cleaned = value.strip()
-        if not cleaned:
+        return value.strip() if isinstance(value, str) else ""
+
+    @model_validator(mode="after")
+    def _ensure_question_or_images(self) -> RagQueryRequest:
+        if not self.question and not self.images:
             raise ValueError("Question must not be empty.")
-        return cleaned
+        if not self.question and self.images:
+            self.question = "Analyze the attached image(s)."
+        return self
 
 
 class RetrievedChunk(BaseModel):

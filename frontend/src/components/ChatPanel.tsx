@@ -5,6 +5,7 @@ import {
   Copy,
   CornerDownRight,
   FileText,
+  ImagePlus,
   Loader2,
   Moon,
   PanelLeft,
@@ -16,8 +17,54 @@ import {
   X,
 } from "lucide-react";
 
-import type { UiChatEntry } from "../types/rag";
+import type { ImageAttachment, UiChatEntry } from "../types/rag";
 import { FILE_EXT_PATTERN, FormattedAnswer } from "./FormattedAnswer";
+
+const MAX_ATTACHED_IMAGES = 4;
+const MAX_IMAGE_DIM = 1600;
+
+async function readImageAttachment(file: File): Promise<ImageAttachment | null> {
+  if (!file.type.startsWith("image/")) return null;
+  const rawUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+
+  if (file.size <= 1_200_000 && /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(rawUrl)) {
+    return {
+      id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name: file.name || "image.png",
+      data_url: rawUrl,
+    };
+  }
+
+  return await new Promise<ImageAttachment | null>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, MAX_IMAGE_DIM / Math.max(img.width, img.height, 1));
+      const width = Math.max(1, Math.round(img.width * scale));
+      const height = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve(null);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      resolve({
+        id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name: file.name || "image.jpg",
+        data_url: canvas.toDataURL("image/jpeg", 0.88),
+      });
+    };
+    img.onerror = () => resolve(null);
+    img.src = rawUrl;
+  });
+}
 
 const FOLLOWUP_CITATION_RE = new RegExp(`\\s*\\[[^\\]\\n]+\\.${FILE_EXT_PATTERN}\\]`, "gi");
 
@@ -32,7 +79,7 @@ interface ChatPanelProps {
   theme: "light" | "dark";
   onToggleTheme: () => void;
   onOpenSidebar?: () => void;
-  onSendQuestion: (question: string) => Promise<void>;
+  onSendQuestion: (question: string, images?: ImageAttachment[]) => Promise<void>;
   onStopStreaming: () => void;
   onNewChat: () => void;
 }
@@ -117,8 +164,10 @@ export function ChatPanel({
   onNewChat,
 }: ChatPanelProps) {
   const [input, setInput] = useState("");
+  const [pendingImages, setPendingImages] = useState<ImageAttachment[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const el = scrollContainerRef.current;
@@ -126,11 +175,41 @@ export function ChatPanel({
     el.scrollTop = el.scrollHeight;
   }, [messages, isQuerying]);
 
+  const appendImageFiles = async (files: FileList | File[]) => {
+    const list = Array.from(files).filter((f) => f.type.startsWith("image/"));
+    if (list.length === 0) return;
+    const remaining = Math.max(0, MAX_ATTACHED_IMAGES - pendingImages.length);
+    const loaded = (
+      await Promise.all(list.slice(0, remaining).map((f) => readImageAttachment(f)))
+    ).filter((item): item is ImageAttachment => item !== null);
+    if (loaded.length > 0) {
+      setPendingImages((prev) => [...prev, ...loaded].slice(0, MAX_ATTACHED_IMAGES));
+    }
+  };
+
+  const handlePaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = event.clipboardData?.items;
+    if (!items) return;
+    const imageFiles: File[] = [];
+    for (const item of items) {
+      if (item.type.startsWith("image/")) {
+        const file = item.getAsFile();
+        if (file) imageFiles.push(file);
+      }
+    }
+    if (imageFiles.length > 0) {
+      event.preventDefault();
+      void appendImageFiles(imageFiles);
+    }
+  };
+
   const submitQuestion = async () => {
     const trimmed = input.trim();
-    if (!trimmed || isQuerying) return;
+    if ((!trimmed && pendingImages.length === 0) || isQuerying) return;
+    const attached = pendingImages;
     setInput("");
-    await onSendQuestion(trimmed);
+    setPendingImages([]);
+    await onSendQuestion(trimmed, attached);
   };
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
@@ -162,13 +241,42 @@ export function ChatPanel({
         compactMargin ? "" : "mx-auto max-w-3xl"
       }`}
     >
+      {pendingImages.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-2">
+          {pendingImages.map((img) => (
+            <div
+              key={img.id}
+              className="group/img relative h-14 w-14 overflow-hidden rounded-[var(--rb-r-md)] border border-zinc-200 bg-zinc-50 dark:border-white/[0.10] dark:bg-zinc-900"
+            >
+              <img
+                src={img.data_url}
+                alt={img.name}
+                className="h-full w-full object-cover"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  setPendingImages((prev) => prev.filter((item) => item.id !== img.id))
+                }
+                title="Remove image"
+                aria-label={`Remove ${img.name}`}
+                className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full bg-zinc-950/80 text-white transition hover:bg-zinc-950"
+              >
+                <X className="h-2.5 w-2.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="flex items-start gap-2">
         <textarea
           rows={1}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Ask anything about your documents…"
+          onPaste={handlePaste}
+          placeholder="Ask anything about your documents or paste an image…"
           className="max-h-36 min-h-[36px] flex-1 resize-none bg-transparent py-1 text-base text-zinc-950 placeholder:text-zinc-400 focus:outline-none sm:text-sm dark:text-zinc-100 dark:placeholder:text-zinc-500"
         />
 
@@ -186,10 +294,34 @@ export function ChatPanel({
       </div>
 
       <div className="mt-2 flex items-center justify-between pt-1">
-        <span className="inline-flex items-center gap-1.5 text-[11px] text-zinc-500">
-          <Search className="h-3 w-3" />
-          {indexedDocCount} source{indexedDocCount === 1 ? "" : "s"} active
-        </span>
+        <div className="flex items-center gap-2.5">
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            multiple
+            onChange={(e) => {
+              if (e.target.files) void appendImageFiles(e.target.files);
+              e.target.value = "";
+            }}
+            className="hidden"
+          />
+          <button
+            type="button"
+            disabled={isQuerying || pendingImages.length >= MAX_ATTACHED_IMAGES}
+            onClick={() => imageInputRef.current?.click()}
+            title="Attach image (PNG, JPG, WEBP, GIF)"
+            aria-label="Attach image"
+            className="inline-flex h-7 items-center gap-1 rounded-[var(--rb-r-sm)] border border-zinc-200 bg-zinc-50 px-2 text-[11px] font-medium text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-40 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-zinc-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
+          >
+            <ImagePlus className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Image</span>
+          </button>
+          <span className="inline-flex items-center gap-1.5 text-[11px] text-zinc-500">
+            <Search className="h-3 w-3" />
+            {indexedDocCount} source{indexedDocCount === 1 ? "" : "s"} active
+          </span>
+        </div>
 
         {isQuerying ? (
           <button
@@ -204,11 +336,11 @@ export function ChatPanel({
         ) : (
           <button
             type="submit"
-            disabled={!input.trim()}
+            disabled={!input.trim() && pendingImages.length === 0}
             title="Send question"
             aria-label="Send question"
             className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--rb-r-md)] transition ${
-              input.trim()
+              input.trim() || pendingImages.length > 0
                 ? "cursor-pointer bg-zinc-950 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
                 : "cursor-not-allowed bg-zinc-100 text-zinc-400 dark:bg-white/[0.07] dark:text-zinc-600"
             }`}
@@ -356,6 +488,18 @@ export function ChatPanel({
                   >
                     {entry.role === "user" ? (
                       <div className="max-w-[88%] rounded-[var(--rb-r-lg)] border border-zinc-200 bg-zinc-100 px-3.5 py-2 text-sm leading-relaxed text-zinc-900 sm:max-w-[78%] dark:border-white/[0.08] dark:bg-[#141417] dark:text-zinc-100">
+                        {entry.images && entry.images.length > 0 && (
+                          <div className="mb-2 flex flex-wrap gap-2">
+                            {entry.images.map((img) => (
+                              <img
+                                key={img.id}
+                                src={img.data_url}
+                                alt={img.name}
+                                className="max-h-44 rounded-[var(--rb-r-md)] border border-zinc-200 object-contain dark:border-white/[0.08]"
+                              />
+                            ))}
+                          </div>
+                        )}
                         <p className="whitespace-pre-wrap break-words">{entry.content}</p>
                       </div>
                     ) : entry.isError ? (

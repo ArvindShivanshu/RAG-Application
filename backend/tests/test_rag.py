@@ -29,7 +29,14 @@ from app.rag_service import (
     stream_answer_question,
 )
 from app.routers import rag as rag_router
-from app.schemas import ChatMessage, CitedSource, RagQueryResponse, RetrievedChunk
+from app.schemas import (
+    ChatMessage,
+    CitedSource,
+    ImageAttachment,
+    RagQueryRequest,
+    RagQueryResponse,
+    RetrievedChunk,
+)
 
 
 class _FakeEmbeddings(Embeddings):
@@ -837,3 +844,41 @@ async def test_prompt_documents_interactive_visual_blocks() -> None:
     sys_prompt = chat_model.recorded_messages[0][0].content
     for block_name in ("diagram", "calculator", "chart", "timeline", "checklist", "cards"):
         assert f"```{block_name}" in sys_prompt
+
+
+def test_rag_query_request_accepts_image_without_text() -> None:
+    req = RagQueryRequest(
+        question="",
+        images=[
+            ImageAttachment(
+                name="shot.png",
+                data_url="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+            )
+        ],
+    )
+    assert req.question == "Analyze the attached image(s)."
+    assert len(req.images) == 1
+
+
+@pytest.mark.asyncio
+async def test_answer_question_passes_multimodal_image_even_without_chunks() -> None:
+    db = _FakeAsyncSession([])
+    embeddings = _FakeEmbeddings(dims=settings.openai_embedding_dimensions)
+    chat_model = _FakeChatModel(reply_text="I see a 1x1 test pixel.", recorded_messages=[])
+    img = ImageAttachment(
+        name="pixel.png",
+        data_url="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    )
+
+    resp = await answer_question(
+        db,  # type: ignore[arg-type]
+        question="What is in this image?",
+        images=[img],
+        embeddings_client=embeddings,
+        chat_model=chat_model,
+    )
+    assert "1x1 test pixel" in resp.answer
+    last_msg = chat_model.recorded_messages[0][-1]
+    assert isinstance(last_msg.content, list)
+    assert last_msg.content[0]["type"] == "text"
+    assert last_msg.content[1]["type"] == "image_url"
