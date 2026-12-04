@@ -921,15 +921,16 @@ export function App() {
 
   const indexedDocCount = activeDocuments.filter((doc) => doc.status === "indexed").length;
   const aiConfigured = health ? (health.ai_configured ?? health.openai_configured) : true;
-  const handleShareChat = async (messageId?: string): Promise<boolean> => {
+  const handleCreateShareUrl = async (messageId?: string): Promise<string | null> => {
     const cleanMessages = activeChat.messages.filter((m) => !m.isError && !m.isStreaming);
     let selected = cleanMessages;
 
     if (messageId) {
       const idx = cleanMessages.findIndex((m) => m.id === messageId);
-      if (idx === -1) return false;
+      if (idx === -1) return null;
       const target = cleanMessages[idx];
-      const prevUser = idx > 0 && cleanMessages[idx - 1].role === "user" ? cleanMessages[idx - 1] : null;
+      const prevUser =
+        idx > 0 && cleanMessages[idx - 1].role === "user" ? cleanMessages[idx - 1] : null;
       selected = prevUser ? [prevUser, target] : [target];
     }
 
@@ -941,15 +942,13 @@ export function App() {
       ...(m.sources && m.sources.length > 0 ? { sources: m.sources } : {}),
       ...(m.chunks && m.chunks.length > 0 ? { chunks: m.chunks } : {}),
     }));
-    if (shareable.length === 0) return false;
+    if (shareable.length === 0) return null;
     try {
       const shareId = await createSharedChat(activeChat.title, shareable);
-      const url = `${window.location.origin}/?share=${encodeURIComponent(shareId)}`;
-      await navigator.clipboard.writeText(url);
-      return true;
+      return `${window.location.origin}/?share=${encodeURIComponent(shareId)}`;
     } catch (error) {
       setUploadError(extractErrorMessage(error));
-      return false;
+      return null;
     }
   };
 
@@ -1065,7 +1064,7 @@ export function App() {
         onSendQuestion={handleSendQuestion}
         onStopStreaming={handleStopStreaming}
         onNewChat={handleNewChat}
-        onShareChat={handleShareChat}
+        onCreateShareUrl={handleCreateShareUrl}
       />
     </div>
   );

@@ -1,0 +1,312 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  Check,
+  ExternalLink,
+  Globe,
+  Link2,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  Send,
+  X,
+} from "lucide-react";
+
+import type { UiChatEntry } from "../types/rag";
+import { FormattedAnswer } from "./FormattedAnswer";
+
+interface ShareModalProps {
+  open: boolean;
+  chatTitle: string;
+  messages: UiChatEntry[];
+  initialMessageId?: string | null;
+  onClose: () => void;
+  onCreateShareUrl: (messageId?: string) => Promise<string | null>;
+}
+
+export function ShareModal({
+  open,
+  chatTitle,
+  messages,
+  initialMessageId = null,
+  onClose,
+  onCreateShareUrl,
+}: ShareModalProps) {
+  const cleanMessages = useMemo(
+    () => messages.filter((m) => !m.isError && !m.isStreaming),
+    [messages]
+  );
+
+  const latestAssistantId = useMemo(() => {
+    for (let i = cleanMessages.length - 1; i >= 0; i -= 1) {
+      if (cleanMessages[i].role === "assistant") return cleanMessages[i].id;
+    }
+    return null;
+  }, [cleanMessages]);
+
+  const targetMessageId = initialMessageId ?? latestAssistantId;
+  const [scope, setScope] = useState<"response" | "conversation">(
+    initialMessageId ? "response" : "conversation"
+  );
+  const [expanded, setExpanded] = useState(false);
+  const [cachedUrls, setCachedUrls] = useState<{ response?: string; conversation?: string }>({});
+  const [isCreating, setIsCreating] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setScope(initialMessageId ? "response" : "conversation");
+    setExpanded(false);
+    setCopied(false);
+    setCachedUrls({});
+  }, [open, initialMessageId]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, onClose]);
+
+  const previewMessages = useMemo(() => {
+    if (scope === "conversation" || !targetMessageId) return cleanMessages;
+    const idx = cleanMessages.findIndex((m) => m.id === targetMessageId);
+    if (idx === -1) return cleanMessages;
+    const target = cleanMessages[idx];
+    const prevUser =
+      idx > 0 && cleanMessages[idx - 1].role === "user" ? cleanMessages[idx - 1] : null;
+    return prevUser ? [prevUser, target] : [target];
+  }, [cleanMessages, scope, targetMessageId]);
+
+  if (!open) return null;
+
+  const ensureShareUrl = async (): Promise<string | null> => {
+    const existing = cachedUrls[scope];
+    if (existing) return existing;
+    setIsCreating(true);
+    try {
+      const msgArg = scope === "response" && targetMessageId ? targetMessageId : undefined;
+      const url = await onCreateShareUrl(msgArg);
+      if (url) {
+        setCachedUrls((prev) => ({ ...prev, [scope]: url }));
+      }
+      return url;
+    } finally {
+      setIsCreating(false);
+    }
+  };
+
+  const handleCopyLink = async () => {
+    const url = await ensureShareUrl();
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard unavailable
+    }
+  };
+
+  const handleQuickShare = async (platform: "whatsapp" | "telegram" | "open") => {
+    const url = await ensureShareUrl();
+    if (!url) return;
+    const shareText = `${chatTitle || "Shared RAG Chat"} — ${url}`;
+    if (platform === "whatsapp") {
+      window.open(`https://wa.me/?text=${encodeURIComponent(shareText)}`, "_blank", "noopener");
+    } else if (platform === "telegram") {
+      window.open(
+        `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(chatTitle || "Shared RAG Chat")}`,
+        "_blank",
+        "noopener"
+      );
+    } else {
+      window.open(url, "_blank", "noopener");
+    }
+  };
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 p-4 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Share conversation"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`flex w-full flex-col rounded-[var(--rb-r-2xl)] border border-zinc-200 bg-white shadow-2xl transition-all duration-200 dark:border-white/[0.12] dark:bg-[#16161a] ${
+          expanded ? "max-w-2xl" : "max-w-lg"
+        }`}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3">
+          <h3 className="truncate text-base font-semibold tracking-tight text-zinc-950 dark:text-zinc-100">
+            {chatTitle || "Share conversation"}
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close share dialog"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-white/[0.08] dark:hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Scrollable snapshot preview */}
+        <div className="px-5">
+          <div className="relative rounded-[var(--rb-r-lg)] border border-zinc-200 bg-zinc-50/70 dark:border-white/[0.09] dark:bg-[#0f0f12]">
+            <button
+              type="button"
+              onClick={() => setExpanded((prev) => !prev)}
+              title={expanded ? "Compact preview" : "Expand preview"}
+              aria-label={expanded ? "Compact preview" : "Expand preview"}
+              className="absolute top-2.5 right-2.5 z-10 flex h-7 w-7 items-center justify-center rounded-full border border-zinc-200 bg-white/90 text-zinc-600 shadow-xs transition hover:bg-zinc-100 hover:text-zinc-950 dark:border-white/[0.12] dark:bg-zinc-800/90 dark:text-zinc-300 dark:hover:bg-zinc-700"
+            >
+              {expanded ? (
+                <Minimize2 className="h-3.5 w-3.5" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" />
+              )}
+            </button>
+
+            <div
+              className={`overflow-y-auto px-4 py-3.5 pr-11 text-sm ${
+                expanded ? "max-h-[420px]" : "max-h-56"
+              }`}
+            >
+              <div className="space-y-4">
+                {previewMessages.map((msg) =>
+                  msg.role === "user" ? (
+                    <div
+                      key={msg.id}
+                      className="rounded-[var(--rb-r-md)] border border-zinc-200/80 bg-white px-3 py-2 text-xs font-medium text-zinc-800 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-zinc-200"
+                    >
+                      {msg.content}
+                    </div>
+                  ) : (
+                    <div key={msg.id} className="text-xs sm:text-sm">
+                      <FormattedAnswer content={msg.content} chunks={msg.chunks} />
+                    </div>
+                  )
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Scope switcher */}
+        {targetMessageId && (
+          <div className="mt-3.5 flex justify-center px-5">
+            <div className="inline-flex rounded-full border border-zinc-200 bg-zinc-100 p-0.5 dark:border-white/[0.08] dark:bg-[#0f0f12]">
+              <button
+                type="button"
+                onClick={() => {
+                  setScope("response");
+                  setCopied(false);
+                }}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+                  scope === "response"
+                    ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-white"
+                    : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-200"
+                }`}
+              >
+                This response
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setScope("conversation");
+                  setCopied(false);
+                }}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+                  scope === "conversation"
+                    ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-white"
+                    : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-200"
+                }`}
+              >
+                Entire conversation
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Footer */}
+        <div className="mt-4 flex flex-col gap-3 border-t border-zinc-200/80 px-5 py-4 dark:border-white/[0.08]">
+          <div className="flex items-start gap-2.5 text-xs">
+            <Globe className="mt-0.5 h-4 w-4 shrink-0 text-zinc-500 dark:text-zinc-400" />
+            <div>
+              <p className="font-medium text-zinc-900 dark:text-zinc-100">
+                {scope === "response"
+                  ? "Share a read-only link to this response"
+                  : "Share a read-only link to this conversation"}
+              </p>
+              <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                Anyone with the link can view this snapshot. Your Knowledge Base stays private.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={isCreating}
+              onClick={() => void handleQuickShare("whatsapp")}
+              title="Share via WhatsApp"
+              aria-label="Share via WhatsApp"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-zinc-50 text-xs font-semibold text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-50 dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-zinc-300 dark:hover:bg-white/[0.1]"
+            >
+              WA
+            </button>
+            <button
+              type="button"
+              disabled={isCreating}
+              onClick={() => void handleQuickShare("telegram")}
+              title="Share via Telegram"
+              aria-label="Share via Telegram"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-zinc-50 text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-50 dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-zinc-300 dark:hover:bg-white/[0.1]"
+            >
+              <Send className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={isCreating}
+              onClick={() => void handleQuickShare("open")}
+              title="Open shared link in new tab"
+              aria-label="Open shared link"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-zinc-50 text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-50 dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-zinc-300 dark:hover:bg-white/[0.1]"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              type="button"
+              disabled={isCreating}
+              onClick={() => void handleCopyLink()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-zinc-950 px-4 text-xs font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-60 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+            >
+              {isCreating ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Creating…</span>
+                </>
+              ) : copied ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-500" />
+                  <span>Copied link</span>
+                </>
+              ) : (
+                <>
+                  <Link2 className="h-3.5 w-3.5" />
+                  <span>Copy link</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

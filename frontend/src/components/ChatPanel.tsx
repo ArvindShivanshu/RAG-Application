@@ -23,6 +23,7 @@ import {
 import type { ImageAttachment, UiChatEntry } from "../types/rag";
 import { FILE_EXT_PATTERN, FormattedAnswer } from "./FormattedAnswer";
 import { BlurText, CountUp, ShinyText, SpotlightCard, StarBorder } from "./InteractiveEffects";
+import { ShareModal } from "./ShareModal";
 
 const MAX_ATTACHED_IMAGES = 4;
 const MAX_IMAGE_DIM = 1600;
@@ -96,7 +97,7 @@ interface ChatPanelProps {
   onSendQuestion: (question: string, images?: ImageAttachment[]) => Promise<void>;
   onStopStreaming: () => void;
   onNewChat: () => void;
-  onShareChat?: (messageId?: string) => Promise<boolean>;
+  onCreateShareUrl?: (messageId?: string) => Promise<string | null>;
   isSharedView?: boolean;
   onExitSharedView?: () => void;
 }
@@ -179,7 +180,7 @@ export function ChatPanel({
   onSendQuestion,
   onStopStreaming,
   onNewChat,
-  onShareChat,
+  onCreateShareUrl,
   isSharedView = false,
   onExitSharedView,
 }: ChatPanelProps) {
@@ -187,9 +188,10 @@ export function ChatPanel({
   const [pendingImages, setPendingImages] = useState<ImageAttachment[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
-  const [shareMenuId, setShareMenuId] = useState<string | null>(null);
-  const [sharedMsgId, setSharedMsgId] = useState<string | null>(null);
-  const [shareState, setShareState] = useState<"idle" | "copying" | "copied">("idle");
+  const [shareModalTarget, setShareModalTarget] = useState<{
+    open: boolean;
+    messageId: string | null;
+  }>({ open: false, messageId: null });
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -255,13 +257,6 @@ export function ChatPanel({
       }
     };
   }, []);
-
-  useEffect(() => {
-    if (!shareMenuId) return;
-    const closeMenu = () => setShareMenuId(null);
-    window.addEventListener("click", closeMenu);
-    return () => window.removeEventListener("click", closeMenu);
-  }, [shareMenuId]);
 
   const handleSpeak = (id: string, text: string) => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
@@ -465,33 +460,16 @@ export function ChatPanel({
             </>
           ) : (
             <>
-              {messages.length > 0 && !isQuerying && onShareChat && (
+              {messages.length > 0 && !isQuerying && onCreateShareUrl && (
                 <button
                   type="button"
-                  onClick={async () => {
-                    if (shareState === "copying") return;
-                    setShareState("copying");
-                    const ok = await onShareChat();
-                    setShareState(ok ? "copied" : "idle");
-                    if (ok) {
-                      window.setTimeout(() => setShareState("idle"), 2000);
-                    }
-                  }}
-                  title="Copy shareable chat link"
+                  onClick={() => setShareModalTarget({ open: true, messageId: null })}
+                  title="Share conversation"
                   aria-label="Share chat"
                   className="inline-flex h-8 items-center gap-1.5 rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white px-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 sm:px-2.5 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
                 >
-                  {shareState === "copied" ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-emerald-500" />
-                      <span className="hidden sm:inline">Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Share2 className="h-3.5 w-3.5" />
-                      <span className="hidden sm:inline">Share</span>
-                    </>
-                  )}
+                  <Share2 className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Share</span>
                 </button>
               )}
               {(messages.length > 0 || indexedDocCount > 0) && (
@@ -632,10 +610,7 @@ export function ChatPanel({
                             {!entry.isStreaming && (
                               <div
                                 className={`mt-2 flex items-center justify-start gap-0.5 transition-opacity duration-150 ${
-                                  copiedId === entry.id ||
-                                  speakingId === entry.id ||
-                                  shareMenuId === entry.id ||
-                                  sharedMsgId === entry.id
+                                  copiedId === entry.id || speakingId === entry.id
                                     ? "opacity-100"
                                     : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-70"
                                 }`}
@@ -670,83 +645,18 @@ export function ChatPanel({
                                   </button>
                                 )}
 
-                                {!isSharedView && onShareChat && (
-                                  <div className="relative">
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setShareMenuId((prev) =>
-                                          prev === entry.id ? null : entry.id
-                                        );
-                                      }}
-                                      title={
-                                        sharedMsgId === entry.id
-                                          ? "Link copied"
-                                          : "Share response or chat"
-                                      }
-                                      aria-label={
-                                        sharedMsgId === entry.id
-                                          ? "Link copied"
-                                          : "Share response or chat"
-                                      }
-                                      className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--rb-r-xs)] text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-zinc-200"
-                                    >
-                                      {sharedMsgId === entry.id ? (
-                                        <Check className="h-3.5 w-3.5 text-emerald-500" />
-                                      ) : (
-                                        <Share2 className="h-3.5 w-3.5" />
-                                      )}
-                                    </button>
-
-                                    {shareMenuId === entry.id && (
-                                      <div
-                                        onClick={(e) => e.stopPropagation()}
-                                        className="absolute bottom-full left-0 z-30 mb-1.5 w-44 rounded-[var(--rb-r-md)] border border-zinc-200 bg-white p-1 shadow-lg dark:border-white/[0.12] dark:bg-[#18181b]"
-                                      >
-                                        <button
-                                          type="button"
-                                          onClick={async () => {
-                                            setShareMenuId(null);
-                                            const ok = await onShareChat(entry.id);
-                                            if (ok) {
-                                              setSharedMsgId(entry.id);
-                                              window.setTimeout(
-                                                () =>
-                                                  setSharedMsgId((prev) =>
-                                                    prev === entry.id ? null : prev
-                                                  ),
-                                                2000
-                                              );
-                                            }
-                                          }}
-                                          className="flex w-full items-center rounded-[var(--rb-r-xs)] px-2.5 py-1.5 text-left text-xs text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-200 dark:hover:bg-white/[0.08] dark:hover:text-white"
-                                        >
-                                          Share this response
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={async () => {
-                                            setShareMenuId(null);
-                                            const ok = await onShareChat();
-                                            if (ok) {
-                                              setSharedMsgId(entry.id);
-                                              window.setTimeout(
-                                                () =>
-                                                  setSharedMsgId((prev) =>
-                                                    prev === entry.id ? null : prev
-                                                  ),
-                                                2000
-                                              );
-                                            }
-                                          }}
-                                          className="flex w-full items-center rounded-[var(--rb-r-xs)] px-2.5 py-1.5 text-left text-xs text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-200 dark:hover:bg-white/[0.08] dark:hover:text-white"
-                                        >
-                                          Share entire chat
-                                        </button>
-                                      </div>
-                                    )}
-                                  </div>
+                                {!isSharedView && onCreateShareUrl && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setShareModalTarget({ open: true, messageId: entry.id })
+                                    }
+                                    title="Share response or conversation"
+                                    aria-label="Share response or conversation"
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--rb-r-xs)] text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-white/[0.06] dark:hover:text-zinc-200"
+                                  >
+                                    <Share2 className="h-3.5 w-3.5" />
+                                  </button>
                                 )}
                               </div>
                             )}
@@ -782,6 +692,16 @@ export function ChatPanel({
         <div className="shrink-0 border-t border-zinc-200 bg-white px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-8 sm:py-3.5 dark:border-white/[0.08] dark:bg-[#09090b]">
           {renderComposer()}
         </div>
+      )}
+      {onCreateShareUrl && (
+        <ShareModal
+          open={shareModalTarget.open}
+          chatTitle={chatTitle}
+          messages={messages}
+          initialMessageId={shareModalTarget.messageId}
+          onClose={() => setShareModalTarget({ open: false, messageId: null })}
+          onCreateShareUrl={onCreateShareUrl}
+        />
       )}
     </main>
   );
