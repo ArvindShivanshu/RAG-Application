@@ -223,23 +223,25 @@ export function CreateBotPage({
         </button>
       </header>
 
-      <main className="flex flex-1 flex-col items-center justify-start px-4 py-8 sm:px-6">
-        <div className="w-full max-w-xl space-y-6">
-          <div className="w-full rounded-[var(--rb-r-xl)] border border-zinc-200 bg-white p-6 shadow-sm sm:p-7 dark:border-white/[0.1] dark:bg-[#111113]">
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--rb-r-md)] border border-zinc-200 bg-zinc-50 text-zinc-800 dark:border-white/[0.1] dark:bg-white/[0.06] dark:text-zinc-100">
+      <main className="flex-1 overflow-y-auto px-4 py-8 sm:px-8 lg:px-12">
+        <div className="mx-auto w-full max-w-5xl space-y-8">
+          <div className="flex items-start gap-3.5 border-b border-zinc-200 pb-6 dark:border-white/[0.08]">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--rb-r-md)] border border-zinc-200 bg-zinc-50 text-zinc-800 dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-zinc-100">
               <Bot className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-base font-semibold text-zinc-950 dark:text-zinc-100">
+              <h1 className="text-xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-100">
                 Create personalized chatbot
               </h1>
-              <p className="mt-1 text-xs leading-relaxed text-zinc-500">
+              <p className="mt-1 max-w-2xl text-xs leading-relaxed text-zinc-500">
                 Upload one or more documents to build a dedicated AI chatbot. Anyone with the
                 shareable link gets their own prompt-only chat grounded in these sources.
               </p>
             </div>
           </div>
+
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
+            <section className="lg:col-span-7">
 
           {createdBot ? (
             <div className="mt-6 space-y-5">
@@ -487,9 +489,9 @@ export function CreateBotPage({
               </div>
             </div>
           )}
-          </div>
+            </section>
 
-          <section className="w-full rounded-[var(--rb-r-xl)] border border-zinc-200 bg-white p-6 shadow-sm sm:p-7 dark:border-white/[0.1] dark:bg-[#111113]">
+            <section className="border-t border-zinc-200 pt-6 lg:col-span-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8 dark:border-white/[0.08]">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <h2 className="text-sm font-semibold text-zinc-950 dark:text-zinc-100">
@@ -583,7 +585,8 @@ export function CreateBotPage({
                 })}
               </div>
             )}
-          </section>
+            </section>
+          </div>
         </div>
       </main>
     </div>
