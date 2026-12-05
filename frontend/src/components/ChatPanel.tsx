@@ -503,9 +503,8 @@ export function ChatPanel({
                   aria-label="Create personalized chatbot"
                   className="inline-flex h-8 items-center gap-1.5 rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white px-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 sm:px-2.5 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
                 >
-                  <Bot className="h-3.5 w-3.5" />
-                  <span className="hidden md:inline">Create personalized chatbot</span>
-                  <span className="hidden sm:inline md:hidden">Create bot</span>
+                  <Bot className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Create chatbot</span>
                 </button>
               )}
               {messages.length > 0 && !isQuerying && onCreateShareUrl && (
