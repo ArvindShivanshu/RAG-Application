@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Bot, Check, Copy, ExternalLink, FileText, Loader2, Upload, X } from "lucide-react";
+import { Bot, Check, Copy, ExternalLink, FileText, Loader2, X } from "lucide-react";
 
 import {
   createPersonalizedBot,
@@ -7,6 +7,7 @@ import {
   type PersonalizedBotResponse,
   uploadDocument,
 } from "../api/client";
+import { UploadDropPill, type UploadProgressState } from "./UploadDropPill";
 
 const SUPPORTED_EXTENSIONS = new Set([
   ".pdf",
@@ -43,6 +44,8 @@ export function CreateBotModal({ open, onClose, onOpenBotChat }: CreateBotModalP
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [customTitle, setCustomTitle] = useState("");
   const [isCreating, setIsCreating] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<UploadProgressState | null>(null);
   const [statusText, setStatusText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [createdBot, setCreatedBot] = useState<PersonalizedBotResponse | null>(null);
@@ -58,6 +61,8 @@ export function CreateBotModal({ open, onClose, onOpenBotChat }: CreateBotModalP
     if (isCreating) return;
     setSelectedFiles([]);
     setCustomTitle("");
+    setIsDragging(false);
+    setUploadProgress(null);
     setStatusText("");
     setError(null);
     setCreatedBot(null);
@@ -96,16 +101,46 @@ export function CreateBotModal({ open, onClose, onOpenBotChat }: CreateBotModalP
         setStatusText(
           `Uploading & indexing ${file.name} (${i + 1}/${selectedFiles.length})…`
         );
-        const doc = await uploadDocument(file);
-        uploadedIds.push(doc.id);
+        setUploadProgress({ filename: file.name, percent: 10, phase: "uploading" });
+        let networkPercent = 10;
+        const progressTimer = window.setInterval(() => {
+          setUploadProgress((prev) => {
+            if (!prev || prev.phase !== "uploading" || prev.filename !== file.name) return prev;
+            const next = Math.min(94, prev.percent + (prev.percent < 65 ? 5 : 2));
+            return { ...prev, percent: Math.max(networkPercent, next) };
+          });
+        }, 220);
+
+        try {
+          const doc = await uploadDocument(file, (pct) => {
+            networkPercent = Math.min(45, Math.max(10, Math.round(pct * 0.45)));
+            setUploadProgress((prev) =>
+              prev && prev.phase === "uploading" && prev.filename === file.name
+                ? { ...prev, percent: Math.max(prev.percent, networkPercent) }
+                : prev
+            );
+          });
+          window.clearInterval(progressTimer);
+          uploadedIds.push(doc.id);
+        } catch (uploadErr) {
+          window.clearInterval(progressTimer);
+          throw uploadErr;
+        }
       }
+
+      const lastFile = selectedFiles[selectedFiles.length - 1];
+      setUploadProgress({ filename: lastFile.name, percent: 100, phase: "completing" });
       setStatusText("Creating personalized chatbot link…");
       const bot = await createPersonalizedBot(uploadedIds, customTitle);
+      setUploadProgress({ filename: lastFile.name, percent: 100, phase: "uploaded" });
+      await new Promise((resolve) => window.setTimeout(resolve, 650));
       setCreatedBot(bot);
     } catch (err) {
+      setUploadProgress(null);
       setError(extractErrorMessage(err));
     } finally {
       setIsCreating(false);
+      setUploadProgress(null);
       setStatusText("");
     }
   };
@@ -242,23 +277,21 @@ export function CreateBotModal({ open, onClose, onOpenBotChat }: CreateBotModalP
               className="hidden"
             />
 
-            <div
-              onDragOver={(e) => e.preventDefault()}
+            <UploadDropPill
+              isDragging={isDragging}
+              progress={uploadProgress}
+              onClick={() => !isCreating && fileInputRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                if (!isCreating) setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
               onDrop={(e) => {
                 e.preventDefault();
-                if (e.dataTransfer.files) addFiles(e.dataTransfer.files);
+                setIsDragging(false);
+                if (!isCreating && e.dataTransfer.files) addFiles(e.dataTransfer.files);
               }}
-              onClick={() => !isCreating && fileInputRef.current?.click()}
-              className="flex cursor-pointer flex-col items-center justify-center rounded-[var(--rb-r-lg)] border border-dashed border-zinc-300 bg-zinc-50/70 px-4 py-6 text-center transition hover:border-zinc-400 hover:bg-zinc-100/70 dark:border-white/[0.14] dark:bg-white/[0.02] dark:hover:border-white/[0.25] dark:hover:bg-white/[0.05]"
-            >
-              <Upload className="h-5 w-5 text-zinc-500 dark:text-zinc-400" />
-              <p className="mt-2 text-xs font-medium text-zinc-800 dark:text-zinc-200">
-                Click to upload or drag & drop document(s)
-              </p>
-              <p className="mt-0.5 text-[11px] text-zinc-500">
-                PDF, DOCX, PPTX, XLSX, CSV, TXT, or Markdown
-              </p>
-            </div>
+            />
 
             {selectedFiles.length > 0 && (
               <div className="max-h-32 space-y-1.5 overflow-y-auto">

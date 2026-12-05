@@ -13,7 +13,7 @@ interface UploadDropPillProps {
   isDragging: boolean;
   progress: UploadProgressState | null;
   onClick: () => void;
-  onPasteFromClipboard: () => void;
+  onPasteFromClipboard?: () => void;
   onDragOver: (event: React.DragEvent<HTMLDivElement>) => void;
   onDragLeave: (event: React.DragEvent<HTMLDivElement>) => void;
   onDrop: (event: React.DragEvent<HTMLDivElement>) => void;
@@ -162,18 +162,20 @@ export function UploadDropPill({
             <span className="min-w-0 flex-1 truncate px-3 text-left text-xs font-medium text-zinc-700 dark:text-zinc-200">
               {isDragging ? "Drop to upload" : "Drop file to upload"}
             </span>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onPasteFromClipboard();
-              }}
-              title="Paste copied file or text (Cmd/Ctrl+V)"
-              aria-label="Paste copied file or text"
-              className="mr-1.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-500 dark:hover:bg-white/[0.08] dark:hover:text-zinc-100"
-            >
-              <ClipboardPaste className="h-3.5 w-3.5" />
-            </button>
+            {onPasteFromClipboard && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPasteFromClipboard();
+                }}
+                title="Paste copied file or text (Cmd/Ctrl+V)"
+                aria-label="Paste copied file or text"
+                className="mr-1.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-500 dark:hover:bg-white/[0.08] dark:hover:text-zinc-100"
+              >
+                <ClipboardPaste className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         )}
       </div>
