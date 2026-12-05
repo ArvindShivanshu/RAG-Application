@@ -184,7 +184,7 @@ export function CreateBotPage({
   };
 
   return (
-    <div className="flex min-h-dvh w-full flex-col bg-white text-zinc-950 dark:bg-[#09090b] dark:text-zinc-100">
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-white text-zinc-950 dark:bg-[#09090b] dark:text-zinc-100">
       <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-zinc-200 bg-white px-3 sm:gap-3 sm:px-6 dark:border-white/[0.08] dark:bg-[#09090b]">
         <div className="flex min-w-0 items-center gap-2.5 sm:gap-4">
           <button
@@ -243,7 +243,7 @@ export function CreateBotPage({
         </button>
       </header>
 
-      <main className="flex-1 overflow-y-auto px-4 py-8 sm:px-8 lg:px-12">
+      <main className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-8 sm:py-8 lg:px-12">
         <div className="mx-auto w-full max-w-6xl space-y-8">
           <div className="flex items-start gap-4 border-b border-zinc-200 pb-6 dark:border-white/[0.08]">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[var(--rb-r-lg)] border border-zinc-200 bg-zinc-50 text-zinc-800 dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-zinc-100">
