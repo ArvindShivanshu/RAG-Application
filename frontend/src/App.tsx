@@ -243,6 +243,7 @@ export function App() {
   const uploadFilesRef = useRef<(files: FileList | File[]) => Promise<void>>(async () => { });
   const chatsRef = useRef<ChatSession[]>(chats);
   chatsRef.current = chats;
+  const isBotSessionRef = useRef(false);
   const titleRequestsRef = useRef<Set<string>>(new Set());
 
   const requestGeneratedChatTitle = useCallback(
@@ -310,6 +311,8 @@ export function App() {
     () => chats.find((chat) => chat.id === activeChatId) ?? chats[0],
     [chats, activeChatId]
   );
+  const isBotSession = Boolean(activeChat.botId);
+  isBotSessionRef.current = isBotSession;
 
   const activeDocuments = useMemo(() => {
     const idSet = new Set(activeChat.documentIds);
@@ -360,22 +363,52 @@ export function App() {
     })();
   }, []);
 
-  const openPersonalizedBotChat = useCallback((bot: PersonalizedBotResponse) => {
-    const now = new Date().toISOString();
-    const newChat: ChatSession = {
-      id: `bot-${bot.bot_id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      title: bot.title,
-      titleGenerated: true,
-      messages: [],
-      documentIds: bot.document_ids,
-      botId: bot.bot_id,
-      botDocNames: bot.doc_names,
-      createdAt: now,
-      updatedAt: now,
-    };
-    setChats((prev) => [newChat, ...prev]);
-    setActiveChatId(newChat.id);
-  }, []);
+  const registerPersonalizedBotChat = useCallback(
+    (bot: PersonalizedBotResponse, activate: boolean) => {
+      const existing = chatsRef.current.find((chat) => chat.botId === bot.bot_id);
+      if (existing) {
+        if (activate) setActiveChatId(existing.id);
+        return;
+      }
+      const now = new Date().toISOString();
+      const newChat: ChatSession = {
+        id: `bot-${bot.bot_id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: bot.title,
+        titleGenerated: true,
+        messages: [],
+        documentIds: bot.document_ids,
+        botId: bot.bot_id,
+        botDocNames: bot.doc_names,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setChats((prev) => [newChat, ...prev]);
+      if (activate) {
+        setActiveChatId(newChat.id);
+      }
+    },
+    []
+  );
+
+  const openPersonalizedBotChat = useCallback(
+    (bot: PersonalizedBotResponse) => {
+      const now = new Date().toISOString();
+      const newChat: ChatSession = {
+        id: `bot-${bot.bot_id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: bot.title,
+        titleGenerated: true,
+        messages: [],
+        documentIds: bot.document_ids,
+        botId: bot.bot_id,
+        botDocNames: bot.doc_names,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setChats((prev) => [newChat, ...prev]);
+      setActiveChatId(newChat.id);
+    },
+    []
+  );
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -433,6 +466,7 @@ export function App() {
   }, []);
 
   const handleUploadFiles = async (fileInput: FileList | File[]) => {
+    if (activeChat.botId) return;
     const selected = Array.from(fileInput);
     if (selected.length === 0) return;
 
@@ -571,14 +605,14 @@ export function App() {
 
   useEffect(() => {
     const onDragEnter = (event: DragEvent) => {
-      if (!hasTransferFiles(event.dataTransfer)) return;
+      if (isBotSessionRef.current || !hasTransferFiles(event.dataTransfer)) return;
       event.preventDefault();
       dragCounterRef.current += 1;
       setIsDraggingWindowFile(true);
     };
 
     const onDragOver = (event: DragEvent) => {
-      if (!hasTransferFiles(event.dataTransfer)) return;
+      if (isBotSessionRef.current || !hasTransferFiles(event.dataTransfer)) return;
       event.preventDefault();
       if (event.dataTransfer) {
         event.dataTransfer.dropEffect = "copy";
@@ -586,7 +620,7 @@ export function App() {
     };
 
     const onDragLeave = (event: DragEvent) => {
-      if (!hasTransferFiles(event.dataTransfer)) return;
+      if (isBotSessionRef.current || !hasTransferFiles(event.dataTransfer)) return;
       if (event.relatedTarget === null) {
         dragCounterRef.current = 0;
         setIsDraggingWindowFile(false);
@@ -599,7 +633,7 @@ export function App() {
     };
 
     const onDrop = (event: DragEvent) => {
-      if (!hasTransferFiles(event.dataTransfer)) return;
+      if (isBotSessionRef.current || !hasTransferFiles(event.dataTransfer)) return;
       event.preventDefault();
       dragCounterRef.current = 0;
       setIsDraggingWindowFile(false);
@@ -610,6 +644,7 @@ export function App() {
     };
 
     const onPaste = (event: ClipboardEvent) => {
+      if (isBotSessionRef.current) return;
       const files = extractTransferFiles(event.clipboardData);
       if (files.length > 0) {
         event.preventDefault();
@@ -1061,6 +1096,7 @@ export function App() {
         documents={activeDocuments}
         chats={chats}
         activeChatId={activeChat.id}
+        isBotSession={isBotSession}
         mobileOpen={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
         desktopOpen={isDesktopSidebarOpen}
@@ -1112,13 +1148,14 @@ export function App() {
         onNewChat={handleNewChat}
         onCreateShareUrl={handleCreateShareUrl}
         onOpenCreateBot={() => setIsCreateBotModalOpen(true)}
-        onUploadFiles={handleUploadFiles}
+        onUploadFiles={isBotSession ? undefined : handleUploadFiles}
         isUploading={uploadingFiles.length > 0}
       />
       <CreateBotModal
         open={isCreateBotModalOpen}
         onClose={() => setIsCreateBotModalOpen(false)}
-        onOpenBotChat={openPersonalizedBotChat}
+        onBotCreated={(bot) => registerPersonalizedBotChat(bot, false)}
+        onOpenBotChat={(bot) => registerPersonalizedBotChat(bot, true)}
       />
     </div>
   );

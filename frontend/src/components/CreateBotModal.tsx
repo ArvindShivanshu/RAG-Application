@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Bot, Check, Copy, ExternalLink, FileText, Loader2, X } from "lucide-react";
+import { Bot, Check, Copy, ExternalLink, FileText, Loader2, Upload, UploadCloud, X } from "lucide-react";
 
 import {
   createPersonalizedBot,
@@ -7,7 +7,7 @@ import {
   type PersonalizedBotResponse,
   uploadDocument,
 } from "../api/client";
-import { UploadDropPill, type UploadProgressState } from "./UploadDropPill";
+import { type UploadProgressState } from "./UploadDropPill";
 
 const SUPPORTED_EXTENSIONS = new Set([
   ".pdf",
@@ -36,10 +36,16 @@ function isSupportedFile(filename: string): boolean {
 interface CreateBotModalProps {
   open: boolean;
   onClose: () => void;
+  onBotCreated?: (bot: PersonalizedBotResponse) => void;
   onOpenBotChat?: (bot: PersonalizedBotResponse) => void;
 }
 
-export function CreateBotModal({ open, onClose, onOpenBotChat }: CreateBotModalProps) {
+export function CreateBotModal({
+  open,
+  onClose,
+  onBotCreated,
+  onOpenBotChat,
+}: CreateBotModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [customTitle, setCustomTitle] = useState("");
@@ -132,6 +138,7 @@ export function CreateBotModal({ open, onClose, onOpenBotChat }: CreateBotModalP
       setUploadProgress({ filename: lastFile.name, percent: 100, phase: "completing" });
       setStatusText("Creating personalized chatbot link…");
       const bot = await createPersonalizedBot(uploadedIds, customTitle);
+      onBotCreated?.(bot);
       setUploadProgress({ filename: lastFile.name, percent: 100, phase: "uploaded" });
       await new Promise((resolve) => window.setTimeout(resolve, 650));
       setCreatedBot(bot);
@@ -277,10 +284,9 @@ export function CreateBotModal({ open, onClose, onOpenBotChat }: CreateBotModalP
               className="hidden"
             />
 
-            <UploadDropPill
-              isDragging={isDragging}
-              progress={uploadProgress}
-              onClick={() => !isCreating && fileInputRef.current?.click()}
+            <div
+              role="button"
+              tabIndex={0}
               onDragOver={(e) => {
                 e.preventDefault();
                 if (!isCreating) setIsDragging(true);
@@ -291,7 +297,65 @@ export function CreateBotModal({ open, onClose, onOpenBotChat }: CreateBotModalP
                 setIsDragging(false);
                 if (!isCreating && e.dataTransfer.files) addFiles(e.dataTransfer.files);
               }}
-            />
+              onClick={() => !isCreating && fileInputRef.current?.click()}
+              onKeyDown={(e) => {
+                if ((e.key === "Enter" || e.key === " ") && !isCreating) {
+                  e.preventDefault();
+                  fileInputRef.current?.click();
+                }
+              }}
+              className={`relative flex min-h-[112px] cursor-pointer flex-col items-center justify-center overflow-hidden rounded-[var(--rb-r-lg)] border px-4 py-5 text-center transition-all duration-300 ${
+                uploadProgress?.phase === "completing" || uploadProgress?.phase === "uploaded"
+                  ? "border-emerald-500 bg-emerald-600 text-white shadow-[0_6px_20px_rgba(22,163,74,0.28)]"
+                  : uploadProgress?.phase === "uploading"
+                    ? "border-zinc-300 bg-zinc-50/70 dark:border-white/[0.18] dark:bg-white/[0.03]"
+                    : isDragging
+                      ? "scale-[1.01] border-dashed border-zinc-900 bg-zinc-100/80 dark:border-white/45 dark:bg-white/[0.06]"
+                      : "border-dashed border-zinc-300 bg-zinc-50/70 hover:border-zinc-400 hover:bg-zinc-100/70 dark:border-white/[0.14] dark:bg-white/[0.02] dark:hover:border-white/[0.25] dark:hover:bg-white/[0.05]"
+              }`}
+            >
+              {uploadProgress?.phase === "uploading" && (
+                <div
+                  className="pointer-events-none absolute inset-y-0 left-0 bg-zinc-200/70 transition-[width] duration-300 ease-out dark:bg-white/[0.09]"
+                  style={{ width: `${Math.max(4, uploadProgress.percent)}%` }}
+                />
+              )}
+
+              {uploadProgress?.phase === "uploaded" ? (
+                <div className="relative z-10 flex flex-col items-center gap-1.5 text-white">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20">
+                    <Check className="h-4 w-4 stroke-[2.5]" />
+                  </div>
+                  <p className="text-xs font-semibold">Uploaded & indexed</p>
+                </div>
+              ) : uploadProgress?.phase === "completing" ? (
+                <div className="upload-cloud-pop relative z-10 flex flex-col items-center gap-1.5 text-white">
+                  <UploadCloud className="h-6 w-6" />
+                  <p className="text-xs font-medium">Finalizing chatbot…</p>
+                </div>
+              ) : uploadProgress?.phase === "uploading" ? (
+                <div className="relative z-10 flex w-full max-w-xs flex-col items-center gap-2">
+                  <span className="font-mono text-xs font-semibold text-zinc-700 tabular-nums dark:text-zinc-200">
+                    {uploadProgress.percent}%
+                  </span>
+                  <p className="w-full truncate text-xs font-medium text-zinc-800 dark:text-zinc-200">
+                    {uploadProgress.filename}
+                  </p>
+                </div>
+              ) : (
+                <div className="relative z-10 flex flex-col items-center">
+                  <Upload className="h-5 w-5 text-zinc-500 dark:text-zinc-400" />
+                  <p className="mt-2 text-xs font-medium text-zinc-800 dark:text-zinc-200">
+                    {isDragging
+                      ? "Drop document(s) to attach"
+                      : "Click to upload or drag & drop document(s)"}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-zinc-500">
+                    PDF, DOCX, PPTX, XLSX, CSV, TXT, or Markdown
+                  </p>
+                </div>
+              )}
+            </div>
 
             {selectedFiles.length > 0 && (
               <div className="max-h-32 space-y-1.5 overflow-y-auto">
