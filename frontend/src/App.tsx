@@ -233,7 +233,9 @@ export function App() {
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [isQuerying, setIsQuerying] = useState(false);
   const [isCreateBotPage, setIsCreateBotPage] = useState(
-    () => window.location.pathname === "/create-chatbot"
+    () =>
+      window.location.pathname === "/create-chatbot" ||
+      new URLSearchParams(window.location.search).get("page") === "create-chatbot"
   );
   const [sharedChat, setSharedChat] = useState<{
     title: string;
@@ -438,7 +440,10 @@ export function App() {
 
   useEffect(() => {
     const onPopState = () => {
-      setIsCreateBotPage(window.location.pathname === "/create-chatbot");
+      setIsCreateBotPage(
+        window.location.pathname === "/create-chatbot" ||
+          new URLSearchParams(window.location.search).get("page") === "create-chatbot"
+      );
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -1087,7 +1092,7 @@ export function App() {
   );
 
   const handleOpenCreateBotPage = () => {
-    window.history.pushState({}, "", "/create-chatbot");
+    window.history.pushState({}, "", "/?page=create-chatbot");
     setIsCreateBotPage(true);
   };
 
