@@ -127,6 +127,7 @@ interface ChatPanelProps {
   onNewChat: () => void;
   onCreateShareUrl?: (messageId?: string) => Promise<string | null>;
   onOpenCreateBot?: () => void;
+  botShareUrl?: string;
   onUploadFiles?: (files: FileList | File[]) => Promise<void>;
   isUploading?: boolean;
   isSharedView?: boolean;
@@ -213,6 +214,7 @@ export function ChatPanel({
   onNewChat,
   onCreateShareUrl,
   onOpenCreateBot,
+  botShareUrl,
   onUploadFiles,
   isUploading = false,
   isSharedView = false,
@@ -221,6 +223,7 @@ export function ChatPanel({
   const [input, setInput] = useState("");
   const [pendingImages, setPendingImages] = useState<ImageAttachment[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [botUrlCopied, setBotUrlCopied] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [shareModalTarget, setShareModalTarget] = useState<{
     open: boolean;
@@ -495,6 +498,31 @@ export function ChatPanel({
             </>
           ) : (
             <>
+              {botShareUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(botShareUrl);
+                    setBotUrlCopied(true);
+                    window.setTimeout(() => setBotUrlCopied(false), 1800);
+                  }}
+                  title={`Copy chatbot link: ${botShareUrl}`}
+                  aria-label="Copy chatbot link"
+                  className="hidden h-8 max-w-[230px] items-center gap-1.5 rounded-[var(--rb-r-sm)] border border-zinc-200 bg-zinc-50 px-2.5 text-[11px] font-medium text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 lg:inline-flex dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-zinc-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
+                >
+                  {botUrlCopied ? (
+                    <>
+                      <Check className="h-3 w-3 shrink-0 text-emerald-500" />
+                      <span>Copied URL</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3 w-3 shrink-0 text-zinc-400" />
+                      <span className="truncate font-mono">{botShareUrl.replace(/^https?:\/\//, "")}</span>
+                    </>
+                  )}
+                </button>
+              )}
               {onOpenCreateBot && (
                 <button
                   type="button"

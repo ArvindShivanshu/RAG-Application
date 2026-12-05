@@ -177,12 +177,14 @@ function loadStoredChatState(): {
             updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : new Date().toISOString(),
           }));
         if (validChats.length > 0) {
+          const urlChatId = new URLSearchParams(window.location.search).get("chat")?.trim();
+          const urlChatExists = urlChatId && validChats.some((c) => c.id === urlChatId);
           const storedActive = window.localStorage.getItem(ACTIVE_CHAT_STORAGE_KEY);
           const activeExists = storedActive && validChats.some((c) => c.id === storedActive);
           return {
             hadStoredKey: true,
             chats: validChats,
-            activeChatId: activeExists ? storedActive : validChats[0].id,
+            activeChatId: urlChatExists ? urlChatId : activeExists ? storedActive : validChats[0].id,
           };
         }
       }
@@ -244,6 +246,9 @@ export function App() {
   const chatsRef = useRef<ChatSession[]>(chats);
   chatsRef.current = chats;
   const isBotSessionRef = useRef(false);
+  const botInitPendingRef = useRef(
+    Boolean(new URLSearchParams(window.location.search).get("bot")?.trim())
+  );
   const titleRequestsRef = useRef<Set<string>>(new Set());
 
   const requestGeneratedChatTitle = useCallback(
@@ -413,18 +418,44 @@ export function App() {
   useEffect(() => {
     const url = new URL(window.location.href);
     const botId = url.searchParams.get("bot")?.trim();
-    if (!botId) return;
-    url.searchParams.delete("bot");
-    window.history.replaceState({}, "", url.pathname + url.search);
+    if (!botId) {
+      botInitPendingRef.current = false;
+      return;
+    }
     void (async () => {
       try {
         const bot = await fetchPersonalizedBot(botId);
         openPersonalizedBotChat(bot);
       } catch (err) {
         setUploadError(extractErrorMessage(err));
+      } finally {
+        botInitPendingRef.current = false;
       }
     })();
   }, [openPersonalizedBotChat]);
+
+  useEffect(() => {
+    if (sharedChat || shareError || botInitPendingRef.current) return;
+    if (new URLSearchParams(window.location.search).get("share")) return;
+
+    const nextUrl = activeChat.botId
+      ? `/?bot=${encodeURIComponent(activeChat.botId)}`
+      : activeChat.messages.length > 0 || activeChat.documentIds.length > 0
+        ? `/?chat=${encodeURIComponent(activeChat.id)}`
+        : "/";
+
+    const current = window.location.pathname + window.location.search;
+    if (current !== nextUrl) {
+      window.history.replaceState({}, "", nextUrl);
+    }
+  }, [
+    activeChat.id,
+    activeChat.botId,
+    activeChat.messages.length,
+    activeChat.documentIds.length,
+    sharedChat,
+    shareError,
+  ]);
 
   useEffect(() => {
     void loadDocuments();
@@ -1148,6 +1179,11 @@ export function App() {
         onNewChat={handleNewChat}
         onCreateShareUrl={handleCreateShareUrl}
         onOpenCreateBot={() => setIsCreateBotModalOpen(true)}
+        botShareUrl={
+          activeChat.botId
+            ? `${window.location.origin}/?bot=${encodeURIComponent(activeChat.botId)}`
+            : undefined
+        }
         onUploadFiles={isBotSession ? undefined : handleUploadFiles}
         isUploading={uploadingFiles.length > 0}
       />
