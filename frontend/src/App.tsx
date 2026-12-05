@@ -14,7 +14,7 @@ import {
   uploadDocument,
 } from "./api/client";
 import { ChatPanel } from "./components/ChatPanel";
-import { CreateBotModal } from "./components/CreateBotModal";
+import { CreateBotPage } from "./components/CreateBotPage";
 import { DocumentSidebar } from "./components/DocumentSidebar";
 import type { UploadProgressState } from "./components/UploadDropPill";
 import type {
@@ -232,7 +232,9 @@ export function App() {
   const [isDraggingWindowFile, setIsDraggingWindowFile] = useState(false);
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [isQuerying, setIsQuerying] = useState(false);
-  const [isCreateBotModalOpen, setIsCreateBotModalOpen] = useState(false);
+  const [isCreateBotPage, setIsCreateBotPage] = useState(
+    () => window.location.pathname === "/create-chatbot"
+  );
   const [sharedChat, setSharedChat] = useState<{
     title: string;
     messages: UiChatEntry[];
@@ -435,29 +437,15 @@ export function App() {
   }, [openPersonalizedBotChat]);
 
   useEffect(() => {
-    if (sharedChat || shareError || botInitPendingRef.current) return;
-    if (new URLSearchParams(window.location.search).get("share")) return;
-
-    const nextUrl =
-      activeChat.messages.length > 0 || activeChat.documentIds.length > 0 || activeChat.botId
-        ? `/?chat=${encodeURIComponent(activeChat.id)}`
-        : "/";
-
-    const current = window.location.pathname + window.location.search;
-    if (current !== nextUrl) {
-      window.history.replaceState({}, "", nextUrl);
-    }
-  }, [
-    activeChat.id,
-    activeChat.botId,
-    activeChat.messages.length,
-    activeChat.documentIds.length,
-    sharedChat,
-    shareError,
-  ]);
+    const onPopState = () => {
+      setIsCreateBotPage(window.location.pathname === "/create-chatbot");
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
   useEffect(() => {
-    if (sharedChat || shareError || botInitPendingRef.current) return;
+    if (isCreateBotPage || sharedChat || shareError || botInitPendingRef.current) return;
     if (new URLSearchParams(window.location.search).get("share")) return;
 
     const nextUrl =
@@ -470,6 +458,7 @@ export function App() {
       window.history.replaceState({}, "", nextUrl);
     }
   }, [
+    isCreateBotPage,
     activeChat.id,
     activeChat.botId,
     activeChat.messages.length,
@@ -1097,6 +1086,42 @@ export function App() {
     uploadError || (health && (health.status !== "ok" || health.database !== "connected" || !aiConfigured))
   );
 
+  const handleOpenCreateBotPage = () => {
+    window.history.pushState({}, "", "/create-chatbot");
+    setIsCreateBotPage(true);
+  };
+
+  const handleCloseCreateBotPage = () => {
+    const nextUrl =
+      activeChat.messages.length > 0 || activeChat.documentIds.length > 0 || activeChat.botId
+        ? `/?chat=${encodeURIComponent(activeChat.id)}`
+        : "/";
+    window.history.pushState({}, "", nextUrl);
+    setIsCreateBotPage(false);
+  };
+
+  if (isCreateBotPage) {
+    const createdBots = chats.filter((chat) => Boolean(chat.botId));
+    return (
+      <CreateBotPage
+        theme={theme}
+        createdBots={createdBots}
+        onToggleTheme={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
+        onBack={handleCloseCreateBotPage}
+        onBotCreated={(bot) => registerPersonalizedBotChat(bot, false)}
+        onOpenBotChat={(bot) => {
+          registerPersonalizedBotChat(bot, true);
+          setIsCreateBotPage(false);
+        }}
+        onSelectCreatedBot={(chatId) => {
+          handleSelectChat(chatId);
+          setIsCreateBotPage(false);
+        }}
+        onDeleteCreatedBot={(chatId) => void handleDeleteChat(chatId)}
+      />
+    );
+  }
+
   if (sharedChat || shareError) {
     return (
       <div className="relative flex h-dvh w-full overflow-hidden bg-white text-zinc-950 dark:bg-[#09090b] dark:text-zinc-100">
@@ -1119,8 +1144,8 @@ export function App() {
             indexedDocCount={0}
             theme={theme}
             onToggleTheme={() => setTheme((prev) => (prev === "light" ? "dark" : "light"))}
-            onSendQuestion={async () => {}}
-            onStopStreaming={() => {}}
+            onSendQuestion={async () => { }}
+            onStopStreaming={() => { }}
             onNewChat={handleExitSharedView}
             isSharedView
             onExitSharedView={handleExitSharedView}
@@ -1199,15 +1224,9 @@ export function App() {
         onStopStreaming={handleStopStreaming}
         onNewChat={handleNewChat}
         onCreateShareUrl={handleCreateShareUrl}
-        onOpenCreateBot={() => setIsCreateBotModalOpen(true)}
+        onOpenCreateBot={handleOpenCreateBotPage}
         onUploadFiles={isBotSession ? undefined : handleUploadFiles}
         isUploading={uploadingFiles.length > 0}
-      />
-      <CreateBotModal
-        open={isCreateBotModalOpen}
-        onClose={() => setIsCreateBotModalOpen(false)}
-        onBotCreated={(bot) => registerPersonalizedBotChat(bot, false)}
-        onOpenBotChat={(bot) => registerPersonalizedBotChat(bot, true)}
       />
     </div>
   );
