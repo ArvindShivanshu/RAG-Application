@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import {
+  Bot,
   Check,
   Copy,
   ExternalLink,
@@ -183,7 +184,7 @@ export function CreateBotPage({
 
   const renderBotList = () =>
     createdBots.length === 0 ? (
-      <p className="px-2 py-6 text-center text-xs text-zinc-500">
+      <p className="px-2 py-4 text-center text-xs text-zinc-500">
         No chatbots created yet.
       </p>
     ) : (
@@ -196,21 +197,16 @@ export function CreateBotPage({
           return (
             <div
               key={botChat.id}
-              className="group flex items-center justify-between gap-2 rounded-[var(--rb-r-md)] border border-transparent px-2.5 py-2 transition hover:border-zinc-200 hover:bg-white dark:hover:border-white/[0.08] dark:hover:bg-white/[0.03]"
+              className="group flex items-center justify-between gap-1.5 rounded-[var(--rb-r-md)] border border-transparent px-2.5 py-1.5 text-zinc-600 transition hover:border-zinc-200 hover:bg-white/80 hover:text-zinc-950 dark:text-zinc-400 dark:hover:border-white/[0.06] dark:hover:bg-white/[0.03] dark:hover:text-zinc-200"
             >
               <button
                 type="button"
                 onClick={() => onSelectCreatedBot?.(botChat.id)}
-                className="min-w-0 flex-1 text-left"
+                title={botChat.botDocNames?.length ? `${botChat.title} — ${botChat.botDocNames.join(", ")}` : botChat.title}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left"
               >
-                <p className="truncate text-xs font-medium text-zinc-900 dark:text-zinc-100">
-                  {botChat.title}
-                </p>
-                {botChat.botDocNames && botChat.botDocNames.length > 0 && (
-                  <p className="mt-0.5 truncate text-[11px] text-zinc-500">
-                    {botChat.botDocNames.join(", ")}
-                  </p>
-                )}
+                <Bot className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
+                <span className="truncate text-xs font-medium">{botChat.title}</span>
               </button>
 
               <div className="flex shrink-0 items-center gap-0.5">
@@ -224,12 +220,12 @@ export function CreateBotPage({
                     }}
                     title="Copy shareable link"
                     aria-label={`Copy link for ${botChat.title}`}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--rb-r-xs)] text-zinc-400 transition hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-500 dark:hover:bg-white/[0.08] dark:hover:text-white"
+                    className="rounded-[var(--rb-r-xs)] p-1 text-zinc-400 transition hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-500 dark:hover:bg-white/[0.08] dark:hover:text-white"
                   >
                     {isCopied ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-500" />
+                      <Check className="h-3 w-3 text-emerald-500" />
                     ) : (
-                      <Copy className="h-3.5 w-3.5" />
+                      <Copy className="h-3 w-3" />
                     )}
                   </button>
                 )}
@@ -239,9 +235,9 @@ export function CreateBotPage({
                     onClick={() => onSelectCreatedBot(botChat.id)}
                     title="Open chatbot"
                     aria-label={`Open ${botChat.title}`}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--rb-r-xs)] text-zinc-400 transition hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-500 dark:hover:bg-white/[0.08] dark:hover:text-white"
+                    className="rounded-[var(--rb-r-xs)] p-1 text-zinc-400 transition hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-500 dark:hover:bg-white/[0.08] dark:hover:text-white"
                   >
-                    <ExternalLink className="h-3.5 w-3.5" />
+                    <ExternalLink className="h-3 w-3" />
                   </button>
                 )}
                 {onDeleteCreatedBot && (
@@ -250,9 +246,9 @@ export function CreateBotPage({
                     onClick={() => onDeleteCreatedBot(botChat.id)}
                     title={`Remove ${botChat.title}`}
                     aria-label={`Remove ${botChat.title}`}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-[var(--rb-r-xs)] text-zinc-400 transition hover:bg-zinc-200/70 hover:text-rose-600 dark:text-zinc-500 dark:hover:bg-white/[0.08] dark:hover:text-rose-300"
+                    className="rounded-[var(--rb-r-xs)] p-1 text-zinc-400 transition hover:bg-zinc-200/70 hover:text-rose-600 dark:text-zinc-500 dark:hover:bg-white/[0.08] dark:hover:text-rose-300"
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <Trash2 className="h-3 w-3" />
                   </button>
                 )}
               </div>
@@ -264,28 +260,28 @@ export function CreateBotPage({
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-white text-zinc-950 dark:bg-[#09090b] dark:text-zinc-100">
-      <aside className="hidden h-full w-80 shrink-0 flex-col border-r border-zinc-200 bg-zinc-50 md:flex dark:border-white/[0.08] dark:bg-[#0a0a0c]">
-        <div className="flex h-14 shrink-0 items-center border-b border-zinc-200 px-4 dark:border-white/[0.08]">
+      <aside className="hidden h-full w-[320px] shrink-0 flex-col border-r border-zinc-200 bg-zinc-50 md:flex dark:border-white/[0.08] dark:bg-[#0a0a0c]">
+        <div className="flex h-14 shrink-0 items-center border-b border-zinc-200 px-3.5 sm:px-4 dark:border-white/[0.08]">
           <button
             type="button"
             onClick={onBack}
             disabled={isCreating}
-            className="truncate text-left text-[15px] font-semibold tracking-[-0.02em] text-zinc-950 transition hover:opacity-80 disabled:opacity-50 dark:text-white"
+            className="truncate text-left text-[17px] font-semibold tracking-[-0.02em] text-zinc-950 transition hover:opacity-80 disabled:opacity-50 dark:text-white"
           >
             Simplora Knowledge Base
           </button>
         </div>
 
-        <div className="flex items-center justify-between px-4 pt-4 pb-2">
-          <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-            Created chatbots
-          </span>
-          <span className="rounded-[var(--rb-r-xs)] bg-zinc-200/80 px-1.5 py-0.5 font-mono text-[10px] text-zinc-700 dark:bg-white/[0.06] dark:text-zinc-300">
-            {createdBots.length}
-          </span>
+        <div className="flex items-center justify-between px-4 pt-3 pb-1.5">
+          <div className="flex items-center gap-2 text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
+            <span>Created chatbots</span>
+            <span className="rounded-[var(--rb-r-xs)] bg-zinc-200/80 px-1.5 py-0.5 font-mono text-[10px] text-zinc-800 dark:bg-white/[0.06] dark:text-zinc-300">
+              {createdBots.length}
+            </span>
+          </div>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-4">{renderBotList()}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">{renderBotList()}</div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
