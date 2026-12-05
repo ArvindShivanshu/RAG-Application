@@ -86,6 +86,16 @@ export interface ChatSession {
   titleGenerated?: boolean;
   messages: UiChatEntry[];
   documentIds: string[];
+  botId?: string;
+  botDocNames?: string[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface PersonalizedBotPayload {
+  bot_id: string;
+  title: string;
+  document_ids: string[];
+  doc_names: string[];
+  created_at: string;
 }

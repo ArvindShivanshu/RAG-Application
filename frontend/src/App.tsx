@@ -7,11 +7,14 @@ import {
   fetchChatTitle,
   fetchDocuments,
   fetchHealth,
+  fetchPersonalizedBot,
   fetchSharedChat,
+  type PersonalizedBotResponse,
   streamRag,
   uploadDocument,
 } from "./api/client";
 import { ChatPanel } from "./components/ChatPanel";
+import { CreateBotModal } from "./components/CreateBotModal";
 import { DocumentSidebar } from "./components/DocumentSidebar";
 import type { UploadProgressState } from "./components/UploadDropPill";
 import type {
@@ -168,6 +171,8 @@ function loadStoredChatState(): {
             titleGenerated: Boolean(item.titleGenerated),
             messages: Array.isArray(item.messages) ? item.messages : [],
             documentIds: Array.isArray(item.documentIds) ? item.documentIds : [],
+            ...(typeof item.botId === "string" && item.botId ? { botId: item.botId } : {}),
+            ...(Array.isArray(item.botDocNames) ? { botDocNames: item.botDocNames } : {}),
             createdAt: typeof item.createdAt === "string" ? item.createdAt : new Date().toISOString(),
             updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : new Date().toISOString(),
           }));
@@ -225,6 +230,7 @@ export function App() {
   const [isDraggingWindowFile, setIsDraggingWindowFile] = useState(false);
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [isQuerying, setIsQuerying] = useState(false);
+  const [isCreateBotModalOpen, setIsCreateBotModalOpen] = useState(false);
   const [sharedChat, setSharedChat] = useState<{
     title: string;
     messages: UiChatEntry[];
@@ -353,6 +359,39 @@ export function App() {
       }
     })();
   }, []);
+
+  const openPersonalizedBotChat = useCallback((bot: PersonalizedBotResponse) => {
+    const now = new Date().toISOString();
+    const newChat: ChatSession = {
+      id: `bot-${bot.bot_id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: bot.title,
+      titleGenerated: true,
+      messages: [],
+      documentIds: bot.document_ids,
+      botId: bot.bot_id,
+      botDocNames: bot.doc_names,
+      createdAt: now,
+      updatedAt: now,
+    };
+    setChats((prev) => [newChat, ...prev]);
+    setActiveChatId(newChat.id);
+  }, []);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const botId = url.searchParams.get("bot")?.trim();
+    if (!botId) return;
+    url.searchParams.delete("bot");
+    window.history.replaceState({}, "", url.pathname + url.search);
+    void (async () => {
+      try {
+        const bot = await fetchPersonalizedBot(botId);
+        openPersonalizedBotChat(bot);
+      } catch (err) {
+        setUploadError(extractErrorMessage(err));
+      }
+    })();
+  }, [openPersonalizedBotChat]);
 
   useEffect(() => {
     void loadDocuments();
@@ -711,7 +750,9 @@ export function App() {
 
     setChats(nextChats);
     setActiveChatId(nextActiveId);
-    await cleanupOrphanedDocs(target.documentIds, nextChats);
+    if (!target.botId) {
+      await cleanupOrphanedDocs(target.documentIds, nextChats);
+    }
   };
 
   const handleSendQuestion = async (question: string, images: ImageAttachment[] = []) => {
@@ -721,6 +762,7 @@ export function App() {
 
     const targetChatId = activeChat.id;
     const targetDocumentIds = [...activeChat.documentIds];
+    const targetBotId = activeChat.botId;
 
     const userEntry: UiChatEntry = {
       id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -873,7 +915,8 @@ export function App() {
         },
         controller.signal,
         targetDocumentIds,
-        attached.map(({ name, data_url }) => ({ name, data_url }))
+        attached.map(({ name, data_url }) => ({ name, data_url })),
+        targetBotId
       );
 
       if (!streamErrored && !streamFinished) {
@@ -919,7 +962,10 @@ export function App() {
     }
   };
 
-  const indexedDocCount = activeDocuments.filter((doc) => doc.status === "indexed").length;
+  const indexedDocCount =
+    activeDocuments.length > 0
+      ? activeDocuments.filter((doc) => doc.status === "indexed").length
+      : (activeChat.botDocNames?.length ?? 0);
   const aiConfigured = health ? (health.ai_configured ?? health.openai_configured) : true;
   const handleCreateShareUrl = async (messageId?: string): Promise<string | null> => {
     const cleanMessages = activeChat.messages.filter((m) => !m.isError && !m.isStreaming);
@@ -1065,8 +1111,14 @@ export function App() {
         onStopStreaming={handleStopStreaming}
         onNewChat={handleNewChat}
         onCreateShareUrl={handleCreateShareUrl}
+        onOpenCreateBot={() => setIsCreateBotModalOpen(true)}
         onUploadFiles={handleUploadFiles}
         isUploading={uploadingFiles.length > 0}
+      />
+      <CreateBotModal
+        open={isCreateBotModalOpen}
+        onClose={() => setIsCreateBotModalOpen(false)}
+        onOpenBotChat={openPersonalizedBotChat}
       />
     </div>
   );

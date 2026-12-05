@@ -124,3 +124,28 @@ class SharedChat(Base):
         server_default=func.now(),
         index=True,
     )
+
+
+class PersonalizedBot(Base):
+    """Stores a shareable personalized chatbot configuration bound to uploaded documents."""
+
+    __tablename__ = "personalized_bots"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False, default="Document Chatbot")
+    document_ids: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        nullable=False,
+        default=list,
+    )
+    doc_names: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        nullable=False,
+        default=list,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        index=True,
+    )

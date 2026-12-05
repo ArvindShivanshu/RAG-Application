@@ -81,6 +81,7 @@ class RagQueryRequest(BaseModel):
     question: str = Field(default="", max_length=4000)
     chat_history: list[ChatMessage] = Field(default_factory=list, max_length=20)
     document_ids: list[uuid.UUID] | None = None
+    bot_id: str | None = Field(default=None, max_length=64)
     images: list[ImageAttachment] = Field(default_factory=list, max_length=4)
 
     @field_validator("question", mode="before")
@@ -170,4 +171,21 @@ class SharedChatRead(BaseModel):
     share_id: str
     title: str
     messages: list[SharedChatMessage]
+    created_at: datetime
+
+
+class PersonalizedBotCreateRequest(BaseModel):
+    """Payload to create a shareable personalized chatbot bound to uploaded documents."""
+
+    title: str | None = Field(default=None, max_length=200)
+    document_ids: list[uuid.UUID] = Field(min_length=1, max_length=20)
+
+
+class PersonalizedBotResponse(BaseModel):
+    """Metadata for a shareable personalized chatbot."""
+
+    bot_id: str
+    title: str
+    document_ids: list[uuid.UUID]
+    doc_names: list[str]
     created_at: datetime

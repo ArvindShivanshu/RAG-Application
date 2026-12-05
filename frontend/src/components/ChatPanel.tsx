@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
+  Bot,
   Check,
   Copy,
   CornerDownRight,
@@ -125,6 +126,7 @@ interface ChatPanelProps {
   onStopStreaming: () => void;
   onNewChat: () => void;
   onCreateShareUrl?: (messageId?: string) => Promise<string | null>;
+  onOpenCreateBot?: () => void;
   onUploadFiles?: (files: FileList | File[]) => Promise<void>;
   isUploading?: boolean;
   isSharedView?: boolean;
@@ -210,6 +212,7 @@ export function ChatPanel({
   onStopStreaming,
   onNewChat,
   onCreateShareUrl,
+  onOpenCreateBot,
   onUploadFiles,
   isUploading = false,
   isSharedView = false,
@@ -492,6 +495,19 @@ export function ChatPanel({
             </>
           ) : (
             <>
+              {onOpenCreateBot && (
+                <button
+                  type="button"
+                  onClick={onOpenCreateBot}
+                  title="Create personalized chatbot"
+                  aria-label="Create personalized chatbot"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[var(--rb-r-sm)] border border-zinc-200 bg-white px-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 hover:text-zinc-950 sm:px-2.5 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
+                >
+                  <Bot className="h-3.5 w-3.5" />
+                  <span className="hidden md:inline">Create personalized chatbot</span>
+                  <span className="hidden sm:inline md:hidden">Create bot</span>
+                </button>
+              )}
               {messages.length > 0 && !isQuerying && onCreateShareUrl && (
                 <button
                   type="button"

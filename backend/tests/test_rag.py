@@ -17,7 +17,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from app import main
 from app.config import settings
 from app.database import get_db
-from app.models import DocumentChunk, SharedChat
+from app.models import Document, DocumentChunk, DocumentStatus, PersonalizedBot, SharedChat
 from app.rag_service import (
     FALLBACK_INSUFFICIENT_CONTEXT,
     RagConfigurationError,
@@ -960,3 +960,98 @@ async def test_answer_question_uses_extractive_backup_on_503() -> None:
     )
     assert "temporarily experiencing high demand" in resp.answer
     assert len(resp.sources) >= 1
+
+
+def test_personalized_bot_endpoints_and_cross_workspace_query_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bot_store: dict[str, PersonalizedBot] = {}
+    doc_id = uuid.uuid4()
+    doc = Document(
+        id=doc_id,
+        filename="campus_handbook.pdf",
+        content_type="application/pdf",
+        file_size_bytes=2048,
+        status=DocumentStatus.INDEXED.value,
+        workspace_id="creator-ws",
+    )
+
+    class _Scalars:
+        def __init__(self, items: list[Any]) -> None:
+            self._items = items
+
+        def all(self) -> list[Any]:
+            return self._items
+
+    class _Result:
+        def __init__(self, items: list[Any]) -> None:
+            self._items = items
+
+        def scalars(self) -> _Scalars:
+            return _Scalars(self._items)
+
+    class _BotSession:
+        def add(self, obj: PersonalizedBot) -> None:
+            from datetime import UTC, datetime
+
+            if getattr(obj, "created_at", None) is None:
+                obj.created_at = datetime.now(UTC)
+            bot_store[obj.id] = obj
+
+        async def commit(self) -> None:
+            return None
+
+        async def refresh(self, obj: PersonalizedBot) -> None:
+            return None
+
+        async def execute(self, stmt: Any) -> _Result:
+            return _Result([doc])
+
+        async def get(self, model: Any, key: str) -> PersonalizedBot | None:
+            return bot_store.get(key)
+
+    async def override_get_db() -> Any:
+        yield _BotSession()
+
+    captured: dict[str, Any] = {}
+
+    async def fake_answer_question(db: Any, **kwargs: Any) -> dict[str, Any]:
+        captured.update(kwargs)
+        return {"answer": "Library hours are 8am to 10pm.", "sources": [], "chunks": []}
+
+    monkeypatch.setattr("app.routers.rag.answer_question", fake_answer_question)
+
+    main.app.dependency_overrides[get_db] = override_get_db
+    try:
+        with TestClient(main.app) as client:
+            create_res = client.post(
+                "/api/rag/bots",
+                headers={"X-Workspace-Id": "creator-ws"},
+                json={"document_ids": [str(doc_id)]},
+            )
+            assert create_res.status_code == 201
+            created = create_res.json()
+            bot_id = created["bot_id"]
+            assert created["title"] == "Campus Handbook"
+            assert created["doc_names"] == ["campus_handbook.pdf"]
+            assert created["document_ids"] == [str(doc_id)]
+
+            get_res = client.get(f"/api/rag/bots/{bot_id}")
+            assert get_res.status_code == 200
+            assert get_res.json()["title"] == "Campus Handbook"
+
+            missing_res = client.get("/api/rag/bots/missing-bot")
+            assert missing_res.status_code == 404
+
+            # Recipient from a different workspace queries using bot_id:
+            # backend scopes document_ids to the bot and clears workspace_id filter.
+            query_res = client.post(
+                "/api/rag/query",
+                headers={"X-Workspace-Id": "recipient-ws"},
+                json={"question": "What are library hours?", "bot_id": bot_id},
+            )
+            assert query_res.status_code == 200
+            assert captured["document_ids"] == [doc_id]
+            assert "workspace_id" not in captured
+    finally:
+        main.app.dependency_overrides.clear()

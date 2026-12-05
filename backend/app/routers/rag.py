@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import json
+import re
 import secrets
+import uuid
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from fastapi.responses import StreamingResponse
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models import SharedChat
+from app.models import Document, DocumentStatus, PersonalizedBot, SharedChat
 from app.rag_service import (
     RagError,
     answer_question,
@@ -22,6 +26,8 @@ from app.rag_service import (
 from app.schemas import (
     ChatTitleRequest,
     ChatTitleResponse,
+    PersonalizedBotCreateRequest,
+    PersonalizedBotResponse,
     RagQueryRequest,
     RagQueryResponse,
     ShareChatRequest,
@@ -37,6 +43,38 @@ def _format_sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
+def _humanize_bot_title(doc_names: list[str]) -> str:
+    """Derive a clean chatbot title from uploaded document filenames."""
+    if not doc_names:
+        return "Document Assistant"
+    stem = Path(doc_names[0]).stem
+    cleaned = re.sub(r"[-_]+", " ", stem).strip()
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    base_title = cleaned.title() if cleaned else "Document Assistant"
+    if len(base_title) > 160:
+        base_title = base_title[:157].rstrip() + "..."
+    if len(doc_names) > 1:
+        return f"{base_title} (+{len(doc_names) - 1} more)"
+    return base_title
+
+
+async def _resolve_query_scope(
+    db: AsyncSession,
+    payload: RagQueryRequest,
+    workspace_id: str | None,
+) -> tuple[list[uuid.UUID] | None, str | None]:
+    """Resolve document_ids and workspace filter, honoring verified personalized bot links."""
+    if payload.bot_id and payload.bot_id.strip():
+        bot = await db.get(PersonalizedBot, payload.bot_id.strip())
+        if bot is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Personalized chatbot not found or expired.",
+            )
+        return [uuid.UUID(doc_id) for doc_id in bot.document_ids], None
+    return payload.document_ids, workspace_id
+
+
 @router.post(
     "/query",
     response_model=RagQueryResponse,
@@ -50,16 +88,19 @@ async def query_rag(
     """Embed the question, retrieve top-4 pgvector chunks, and generate a cited answer."""
     try:
         workspace_id = x_workspace_id.strip() if x_workspace_id and x_workspace_id.strip() else None
+        effective_doc_ids, effective_workspace_id = await _resolve_query_scope(
+            db, payload, workspace_id
+        )
         extra_kwargs: dict[str, Any] = {}
         if payload.images:
             extra_kwargs["images"] = payload.images
-        if workspace_id:
-            extra_kwargs["workspace_id"] = workspace_id
+        if effective_workspace_id:
+            extra_kwargs["workspace_id"] = effective_workspace_id
         return await answer_question(
             db,
             question=payload.question,
             chat_history=payload.chat_history,
-            document_ids=payload.document_ids,
+            document_ids=effective_doc_ids,
             **extra_kwargs,
         )
     except RagError as exc:
@@ -78,18 +119,21 @@ async def stream_rag(
     """Stream status updates, retrieved chunks, LLM answer tokens, and cited sources."""
 
     workspace_id = x_workspace_id.strip() if x_workspace_id and x_workspace_id.strip() else None
+    effective_doc_ids, effective_workspace_id = await _resolve_query_scope(
+        db, payload, workspace_id
+    )
     extra_kwargs: dict[str, Any] = {}
     if payload.images:
         extra_kwargs["images"] = payload.images
-    if workspace_id:
-        extra_kwargs["workspace_id"] = workspace_id
+    if effective_workspace_id:
+        extra_kwargs["workspace_id"] = effective_workspace_id
 
     async def event_stream() -> AsyncIterator[str]:
         async for item in stream_answer_question(
             db,
             question=payload.question,
             chat_history=payload.chat_history,
-            document_ids=payload.document_ids,
+            document_ids=effective_doc_ids,
             **extra_kwargs,
         ):
             yield _format_sse(item["event"], item["data"])
@@ -161,5 +205,85 @@ async def get_shared_chat(
         share_id=record.id,
         title=record.title,
         messages=record.messages,  # type: ignore[arg-type]
+        created_at=record.created_at,
+    )
+
+
+@router.post(
+    "/bots",
+    response_model=PersonalizedBotResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a shareable personalized chatbot bound to uploaded documents",
+)
+async def create_personalized_bot(
+    payload: PersonalizedBotCreateRequest,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-Id", max_length=64)] = None,
+) -> PersonalizedBotResponse:
+    """Persist a shareable personalized chatbot configuration for the uploaded documents."""
+    workspace_id = x_workspace_id.strip() if x_workspace_id and x_workspace_id.strip() else None
+    stmt = select(Document).where(
+        Document.id.in_(payload.document_ids),
+        Document.status == DocumentStatus.INDEXED.value,
+    )
+    if workspace_id is not None:
+        stmt = stmt.where(
+            or_(Document.workspace_id == workspace_id, Document.workspace_id.is_(None))
+        )
+    result = await db.execute(stmt)
+    docs_by_id = {doc.id: doc for doc in result.scalars().all()}
+    ordered_docs = [docs_by_id[doc_id] for doc_id in payload.document_ids if doc_id in docs_by_id]
+    if not ordered_docs:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No indexed documents found to attach to this chatbot.",
+        )
+
+    doc_names = [doc.filename for doc in ordered_docs]
+    bot_title = (
+        payload.title.strip()[:200]
+        if payload.title and payload.title.strip()
+        else _humanize_bot_title(doc_names)
+    )
+    bot_id = secrets.token_urlsafe(9)
+    record = PersonalizedBot(
+        id=bot_id,
+        title=bot_title,
+        document_ids=[str(doc.id) for doc in ordered_docs],
+        doc_names=doc_names,
+    )
+    db.add(record)
+    await db.commit()
+    await db.refresh(record)
+    return PersonalizedBotResponse(
+        bot_id=record.id,
+        title=record.title,
+        document_ids=[uuid.UUID(doc_id) for doc_id in record.document_ids],
+        doc_names=record.doc_names,
+        created_at=record.created_at,
+    )
+
+
+@router.get(
+    "/bots/{bot_id}",
+    response_model=PersonalizedBotResponse,
+    summary="Fetch a shareable personalized chatbot configuration by ID",
+)
+async def get_personalized_bot(
+    bot_id: str,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> PersonalizedBotResponse:
+    """Return metadata for a shareable personalized chatbot."""
+    record = await db.get(PersonalizedBot, bot_id)
+    if record is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Personalized chatbot link not found or expired.",
+        )
+    return PersonalizedBotResponse(
+        bot_id=record.id,
+        title=record.title,
+        document_ids=[uuid.UUID(doc_id) for doc_id in record.document_ids],
+        doc_names=record.doc_names,
         created_at=record.created_at,
     )

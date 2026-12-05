@@ -153,6 +153,32 @@ export async function fetchSharedChat(shareId: string): Promise<SharedChatPayloa
   return data;
 }
 
+export interface PersonalizedBotResponse {
+  bot_id: string;
+  title: string;
+  document_ids: string[];
+  doc_names: string[];
+  created_at: string;
+}
+
+export async function createPersonalizedBot(
+  documentIds: string[],
+  title?: string
+): Promise<PersonalizedBotResponse> {
+  const { data } = await apiClient.post<PersonalizedBotResponse>("/rag/bots", {
+    document_ids: documentIds,
+    ...(title?.trim() ? { title: title.trim() } : {}),
+  });
+  return data;
+}
+
+export async function fetchPersonalizedBot(botId: string): Promise<PersonalizedBotResponse> {
+  const { data } = await apiClient.get<PersonalizedBotResponse>(
+    `/rag/bots/${encodeURIComponent(botId)}`
+  );
+  return data;
+}
+
 export interface StreamRagCallbacks {
   onStatus?: (stage: StreamStage) => void;
   onContext?: (chunks: RetrievedChunk[]) => void;
@@ -167,7 +193,8 @@ export async function streamRag(
   callbacks: StreamRagCallbacks,
   signal?: AbortSignal,
   documentIds?: string[],
-  images: Array<{ name?: string; data_url: string }> = []
+  images: Array<{ name?: string; data_url: string }> = [],
+  botId?: string
 ): Promise<void> {
   const response = await fetch(`${API_BASE_URL}/rag/stream`, {
     method: "POST",
@@ -179,6 +206,7 @@ export async function streamRag(
       question,
       chat_history: chatHistory,
       ...(documentIds !== undefined ? { document_ids: documentIds } : {}),
+      ...(botId ? { bot_id: botId } : {}),
       ...(images.length > 0 ? { images } : {}),
     }),
     signal,
