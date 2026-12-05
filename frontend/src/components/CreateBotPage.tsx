@@ -486,17 +486,26 @@ export function CreateBotPage({
                             <FileText className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
                             <span className="truncate">{file.name}</span>
                           </span>
-                          <button
-                            type="button"
-                            disabled={isCreating}
-                            onClick={() =>
-                              setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))
-                            }
-                            aria-label={`Remove ${file.name}`}
-                            className="shrink-0 text-zinc-400 hover:text-zinc-700 disabled:opacity-40 dark:hover:text-zinc-200"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <span
+                              title="Ready"
+                              aria-label="File ready"
+                              className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-white"
+                            >
+                              <Check className="h-2.5 w-2.5 stroke-[3]" />
+                            </span>
+                            <button
+                              type="button"
+                              disabled={isCreating}
+                              onClick={() =>
+                                setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              aria-label={`Remove ${file.name}`}
+                              className="shrink-0 text-zinc-400 hover:text-zinc-700 disabled:opacity-40 dark:hover:text-zinc-200"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>
