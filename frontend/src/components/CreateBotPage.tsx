@@ -185,36 +185,38 @@ export function CreateBotPage({
 
   return (
     <div className="flex min-h-dvh w-full flex-col bg-white text-zinc-950 dark:bg-[#09090b] dark:text-zinc-100">
-      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-zinc-200 bg-white px-4 sm:px-6 dark:border-white/[0.08] dark:bg-[#09090b]">
-        <div className="flex min-w-0 items-center gap-4">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-zinc-200 bg-white px-3 sm:gap-3 sm:px-6 dark:border-white/[0.08] dark:bg-[#09090b]">
+        <div className="flex min-w-0 items-center gap-2.5 sm:gap-4">
           <button
             type="button"
             onClick={onBack}
             disabled={isCreating}
-            className="truncate text-left text-[15px] font-semibold tracking-[-0.02em] text-zinc-950 transition hover:opacity-80 disabled:opacity-50 dark:text-white"
+            className="shrink-0 text-left text-sm font-semibold tracking-[-0.02em] text-zinc-950 transition hover:opacity-80 disabled:opacity-50 sm:text-[15px] dark:text-white"
           >
-            Simplora Knowledge Base
+            <span className="sm:hidden">Simplora</span>
+            <span className="hidden sm:inline">Simplora Knowledge Base</span>
           </button>
 
           <nav
             aria-label="Primary navigation"
-            className="flex items-center gap-1 rounded-[var(--rb-r-md)] border border-zinc-200 bg-zinc-50 p-0.5 dark:border-white/[0.08] dark:bg-white/[0.03]"
+            className="flex shrink-0 items-center gap-0.5 rounded-[var(--rb-r-md)] border border-zinc-200 bg-zinc-50 p-0.5 sm:gap-1 dark:border-white/[0.08] dark:bg-white/[0.03]"
           >
             <button
               type="button"
               onClick={onBack}
               disabled={isCreating}
-              className="inline-flex h-7 items-center gap-1.5 rounded-[var(--rb-r-sm)] px-2.5 text-xs font-medium text-zinc-600 transition hover:text-zinc-950 disabled:opacity-50 dark:text-zinc-400 dark:hover:text-white"
+              className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--rb-r-sm)] px-2 text-xs font-medium text-zinc-600 transition hover:text-zinc-950 disabled:opacity-50 sm:px-2.5 dark:text-zinc-400 dark:hover:text-white"
             >
-              <MessageSquare className="h-3.5 w-3.5" />
+              <MessageSquare className="h-3.5 w-3.5 shrink-0" />
               <span>Chats</span>
             </button>
             <span
               aria-current="page"
-              className="inline-flex h-7 items-center gap-1.5 rounded-[var(--rb-r-sm)] bg-white px-2.5 text-xs font-medium text-zinc-950 shadow-xs dark:bg-white/[0.1] dark:text-white"
+              className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--rb-r-sm)] bg-white px-2 text-xs font-medium text-zinc-950 shadow-xs sm:px-2.5 dark:bg-white/[0.1] dark:text-white"
             >
-              <Bot className="h-3.5 w-3.5" />
-              <span>Create chatbot</span>
+              <Bot className="h-3.5 w-3.5 shrink-0" />
+              <span className="sm:hidden">Create</span>
+              <span className="hidden sm:inline">Create chatbot</span>
             </span>
           </nav>
         </div>
@@ -479,7 +481,7 @@ export function CreateBotPage({
                   type="button"
                   disabled={selectedFiles.length === 0 || isCreating}
                   onClick={() => void handleCreate()}
-                  className="inline-flex h-10 items-center gap-2 rounded-[var(--rb-r-md)] bg-zinc-950 px-5 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-40 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-[var(--rb-r-md)] bg-zinc-950 px-5 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-40 sm:w-auto dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
                 >
                   {isCreating ? (
                     <>
