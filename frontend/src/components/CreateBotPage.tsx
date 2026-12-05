@@ -185,7 +185,7 @@ export function CreateBotPage({
 
   return (
     <div className="flex min-h-dvh w-full flex-col bg-white text-zinc-950 dark:bg-[#09090b] dark:text-zinc-100">
-      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-zinc-200 bg-white px-4 sm:px-6 dark:border-white/[0.08] dark:bg-[#09090b]">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-zinc-200 bg-white px-4 sm:px-8 dark:border-white/[0.08] dark:bg-[#09090b]">
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
@@ -196,8 +196,12 @@ export function CreateBotPage({
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Back to chats</span>
           </button>
-          <span className="truncate text-sm font-medium text-zinc-950 dark:text-zinc-100">
+          <span className="hidden h-4 w-px bg-zinc-200 sm:block dark:bg-white/[0.1]" />
+          <span className="truncate text-sm font-semibold tracking-tight text-zinc-950 dark:text-zinc-100">
             Simplora Knowledge Base
+          </span>
+          <span className="hidden rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-0.5 text-[11px] font-medium text-zinc-600 sm:inline-flex dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-zinc-300">
+            Chatbot Studio
           </span>
         </div>
 
@@ -224,27 +228,30 @@ export function CreateBotPage({
       </header>
 
       <main className="flex-1 overflow-y-auto px-4 py-8 sm:px-8 lg:px-12">
-        <div className="mx-auto w-full max-w-5xl space-y-8">
-          <div className="flex items-start gap-3.5 border-b border-zinc-200 pb-6 dark:border-white/[0.08]">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--rb-r-md)] border border-zinc-200 bg-zinc-50 text-zinc-800 dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-zinc-100">
-              <Bot className="h-5 w-5" />
+        <div className="mx-auto w-full max-w-6xl space-y-8">
+          <div className="flex items-start gap-4 border-b border-zinc-200 pb-6 dark:border-white/[0.08]">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[var(--rb-r-lg)] border border-zinc-200 bg-zinc-50 text-zinc-800 dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-zinc-100">
+              <Bot className="h-6 w-6" />
             </div>
             <div>
-              <h1 className="text-xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-100">
+              <h1 className="text-2xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-100">
                 Create personalized chatbot
               </h1>
-              <p className="mt-1 max-w-2xl text-xs leading-relaxed text-zinc-500">
+              <p className="mt-1 max-w-2xl text-sm leading-relaxed text-zinc-500">
                 Upload one or more documents to build a dedicated AI chatbot. Anyone with the
                 shareable link gets their own prompt-only chat grounded in these sources.
               </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-start">
+          <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-start">
             <section className="lg:col-span-7">
+              <h2 className="mb-4 text-sm font-semibold text-zinc-950 dark:text-zinc-100">
+                Configure chatbot
+              </h2>
 
           {createdBot ? (
-            <div className="mt-6 space-y-5">
+            <div className="space-y-5">
               <div className="rounded-[var(--rb-r-lg)] border border-emerald-500/25 bg-emerald-500/[0.07] p-4">
                 <p className="text-sm font-medium text-emerald-700 dark:text-emerald-300">
                   Chatbot ready: {createdBot.title}
@@ -287,38 +294,29 @@ export function CreateBotPage({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 pt-4 dark:border-white/[0.08]">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                 <button
                   type="button"
                   onClick={resetForm}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-[var(--rb-r-md)] border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-white/[0.1] dark:bg-white/[0.03] dark:text-zinc-200 dark:hover:bg-white/[0.08]"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-[var(--rb-r-md)] border border-zinc-200 bg-white px-3.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-white/[0.1] dark:bg-white/[0.03] dark:text-zinc-200 dark:hover:bg-white/[0.08]"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Create another
                 </button>
-                <div className="flex items-center gap-2">
-                  {onOpenBotChat && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenBotChat(createdBot)}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-[var(--rb-r-md)] border border-zinc-200 bg-white px-3.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-zinc-200 dark:hover:bg-white/[0.08]"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      Open chatbot
-                    </button>
-                  )}
+                {onOpenBotChat && (
                   <button
                     type="button"
-                    onClick={onBack}
-                    className="inline-flex h-9 items-center rounded-[var(--rb-r-md)] bg-zinc-950 px-4 text-xs font-medium text-white transition hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+                    onClick={() => onOpenBotChat(createdBot)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-[var(--rb-r-md)] bg-zinc-950 px-4 text-xs font-medium text-white transition hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
                   >
-                    Done
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Open chatbot
                   </button>
-                </div>
+                )}
               </div>
             </div>
           ) : (
-            <div className="mt-6 space-y-4">
+            <div className="space-y-5">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -351,7 +349,7 @@ export function CreateBotPage({
                     fileInputRef.current?.click();
                   }
                 }}
-                className={`relative flex min-h-[136px] cursor-pointer flex-col items-center justify-center overflow-hidden rounded-[var(--rb-r-lg)] border px-4 py-6 text-center transition-all duration-300 ${
+                className={`relative flex min-h-[176px] cursor-pointer flex-col items-center justify-center overflow-hidden rounded-[var(--rb-r-lg)] border px-4 py-8 text-center transition-all duration-300 ${
                   uploadProgress?.phase === "completing" || uploadProgress?.phase === "uploaded"
                     ? "border-emerald-500 bg-emerald-600 text-white shadow-[0_6px_20px_rgba(22,163,74,0.28)]"
                     : uploadProgress?.phase === "uploading"
@@ -462,20 +460,12 @@ export function CreateBotPage({
                 </div>
               )}
 
-              <div className="flex items-center justify-end gap-2 border-t border-zinc-200 pt-4 dark:border-white/[0.08]">
-                <button
-                  type="button"
-                  onClick={onBack}
-                  disabled={isCreating}
-                  className="inline-flex h-9 items-center rounded-[var(--rb-r-md)] border border-zinc-200 bg-white px-3.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 disabled:opacity-50 dark:border-white/[0.1] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:bg-white/[0.08]"
-                >
-                  Cancel
-                </button>
+              <div className="flex items-center justify-start pt-1">
                 <button
                   type="button"
                   disabled={selectedFiles.length === 0 || isCreating}
                   onClick={() => void handleCreate()}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-[var(--rb-r-md)] bg-zinc-950 px-4 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-40 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+                  className="inline-flex h-10 items-center gap-2 rounded-[var(--rb-r-md)] bg-zinc-950 px-5 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-40 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
                 >
                   {isCreating ? (
                     <>
@@ -483,7 +473,10 @@ export function CreateBotPage({
                       Creating…
                     </>
                   ) : (
-                    "Create & get link"
+                    <>
+                      <Bot className="h-3.5 w-3.5" />
+                      Create personalized chatbot
+                    </>
                   )}
                 </button>
               </div>
