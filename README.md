@@ -1,36 +1,52 @@
-# pgvector RAG Engine
+# Simplora Knowledge Base — pgvector RAG Engine
+
+> **Live Demo:** https://rag-simplora.vercel.app/
 
 A production-ready, Dockerized Retrieval-Augmented Generation (RAG) chatbot and knowledge-base assistant built with **React + TypeScript + Tailwind CSS**, **FastAPI**, **LangChain**, **pypdf**, **SQLAlchemy 2.0 (async)**, and **PostgreSQL 16 + pgvector**.
 
-Upload **PDF, Word (`.docx`), PowerPoint (`.pptx`), Excel (`.xlsx`), CSV/TSV, HTML, JSON, YAML, XML, TXT, or Markdown** files, scope conversations per chat using pinned documents, attach or paste **images** directly into the chat composer, stream strictly grounded answers with inline source citations and **interactive Generative UI widgets** (diagrams, simulators/calculators, charts, timelines, checklists, and module cards), and evaluate the pipeline with a built-in **RAG evaluation harness**.
+Upload **PDF, Word (`.docx`), PowerPoint (`.pptx`), Excel (`.xlsx`), CSV/TSV, HTML, JSON, YAML, XML, TXT, or Markdown** files, scope conversations per chat using pinned documents, attach or paste **images** directly into the chat composer, stream strictly grounded answers with inline source citations and **interactive Generative UI widgets** (diagrams, simulators/calculators, charts, timelines, checklists, and module cards), share read-only conversation snapshots, build **personalized document chatbots** on `/create-chatbot`, and evaluate the pipeline with a built-in **RAG evaluation harness**.
 
 ---
 
 ## How It Works (Visual Walkthrough)
 
-### 1. Upload Documents, Scope Sources & Attach Images
+### 1. Upload Documents, Scope Sources, Attach Images & Create Chatbots
 
-![Workspace walkthrough with red numbered arrows showing the morphing upload pill (1), pinned sources (2), and image attachment composer (3)](./docs/images/01-upload-and-ask.png)
+![Workspace walkthrough with red numbered arrows showing the morphing upload pill (1), pinned sources (2), image attachment composer (3), and Create chatbot button (4)](./docs/images/01-upload-and-ask.png)
 
 1. **Upload or paste sources (`1`)** — Drop files onto the morphing **`Drop file to upload`** pill (`.pdf`, `.docx`, `.pptx`, `.xlsx`, `.csv`, `.tsv`, `.txt`, `.md`, `.html`, `.json`, `.yaml`, `.xml`, `.log`) or click the clipboard button to turn copied text/files into an indexed source.
 2. **Per-device `Pinned sources` (`2`)** — Each browser/device gets its own isolated workspace (`X-Workspace-Id`) and scopes each chat's retrieval strictly to the sources pinned to that thread.
 3. **Ask or attach images (`3`)** — Type a question or click **`Image`** (or paste with `Cmd/Ctrl+V`) to attach up to 4 images alongside your pinned documents.
+4. **Create personalized chatbot (`4`)** — Open the dedicated `/create-chatbot` studio directly from the header to turn any document into a shareable prompt-only chatbot.
 
 ---
 
-### 2. Interactive Diagrams, Simulators, Follow-ups & Saved History
+### 2. Interactive Diagrams, Simulators, Follow-ups, History & Share Links
 
-![Chat walkthrough with red numbered arrows showing interactive simulator sliders (4), clickable follow-up prompt (5), and saved chat history (6)](./docs/images/02-generative-widgets.png)
+![Chat walkthrough with red numbered arrows showing interactive simulator sliders (5), clickable follow-up prompt (6), saved chat history (7), and Share button (8)](./docs/images/02-generative-widgets.png)
 
-4. **Interactive visual widgets (`4`)** — Architecture, roadmap, metric, and simulation questions render directly as interactive diagrams, calculators/simulators, charts, timelines, checklists, and module cards with domain-matched accent colors and `[filename]` source pills.
-5. **Clickable follow-up prompts (`5`)** — Click any `↳ Would you like to know ...?` suggestion to continue the conversation without retyping.
-6. **Auto-titled `Chat history` (`6`)** — Conversations automatically receive concise topic titles and persist locally together with each thread's pinned sources.
+5. **Interactive visual widgets (`5`)** — Architecture, roadmap, metric, and simulation questions render directly as interactive diagrams, calculators/simulators, charts, timelines, checklists, and module cards with domain-matched accent colors and `[filename]` source pills.
+6. **Clickable follow-up prompts (`6`)** — Click any `↳ Would you like to know ...?` suggestion to continue the conversation without retyping.
+7. **Auto-titled `Chat history` (`7`)** — Conversations automatically receive concise topic titles, persist locally together with each thread's pinned sources, and sync their private `/?chat=<id>` URL in the address bar.
+8. **Share read-only chat (`8`)** — Generate an immutable `/?share=<id>` snapshot link for any full conversation or individual Q&A turn.
+
+---
 
 ### 3. Roadmaps, Checklists & Light/Dark Theme
 
-![Light theme view with red arrow (7) pointing to the Light/Dark theme toggle above a 12-week timeline and interactive checklist](./docs/images/03-dark-mode-chat.png)
+![Light theme view with red arrow (9) pointing to the Light/Dark theme toggle above a 12-week timeline and interactive checklist](./docs/images/03-dark-mode-chat.png)
 
-7. **Dark-first UI with instant Light/Dark toggle (`7`)** — Starts in Dark theme by default and switches cleanly between Dark and Light modes across all charts, timelines, checklists, and citations.
+9. **Dark-first UI with instant Light/Dark toggle (`9`)** — Starts in Dark theme by default and switches cleanly between Dark and Light modes across all charts, timelines, checklists, and citations.
+
+---
+
+### 4. Dedicated Personalized Chatbot Builder (`/create-chatbot`)
+
+![Create personalized chatbot page with red numbered arrows showing Created chatbots sidebar (10), attached file green tick badge (11), and Create link button (12)](./docs/images/04-create-personalized-chatbot.png)
+
+10. **Created chatbots sidebar (`10`)** — Every personalized chatbot you create is saved to your sidebar and chat history with one-click **Copy link**, **Open**, and **Delete** controls.
+11. **Animated upload & green ready tick (`11`)** — Drop one or more documents into the animated dropzone; each ready file displays a green check badge before indexing.
+12. **Shareable prompt-only bot links (`12`)** — Clicking **`Create link`** generates a separate `/?bot=<bot_id>` URL. Recipients get their own fresh, prompt-only chat session without access to upload, delete, or view your private workspace files.
 
 ---
 
@@ -161,6 +177,10 @@ All settings are loaded from `.env` via `backend/app/config.py`:
 | `POST` | `/api/rag/query` | Synchronous RAG Q&A returning `{ answer, sources, chunks }` |
 | `POST` | `/api/rag/stream` | Streaming RAG Q&A via SSE (`status`, `context`, `token`, `done`, `error`) |
 | `POST` | `/api/rag/title` | Generates a concise 3–5 word chat sidebar title from the first Q&A exchange |
+| `POST` | `/api/rag/share` | Persists a read-only shared chat snapshot and returns `share_id` |
+| `GET` | `/api/rag/share/{share_id}` | Fetches a read-only shared chat snapshot |
+| `POST` | `/api/rag/bots` | Creates a shareable personalized chatbot bound to indexed `document_ids` |
+| `GET` | `/api/rag/bots/{bot_id}` | Fetches metadata (`title`, `document_ids`, `doc_names`) for a personalized chatbot |
 
 ---
 
