@@ -438,9 +438,8 @@ export function App() {
     if (sharedChat || shareError || botInitPendingRef.current) return;
     if (new URLSearchParams(window.location.search).get("share")) return;
 
-    const nextUrl = activeChat.botId
-      ? `/?bot=${encodeURIComponent(activeChat.botId)}`
-      : activeChat.messages.length > 0 || activeChat.documentIds.length > 0
+    const nextUrl =
+      activeChat.messages.length > 0 || activeChat.documentIds.length > 0 || activeChat.botId
         ? `/?chat=${encodeURIComponent(activeChat.id)}`
         : "/";
 
@@ -1179,11 +1178,6 @@ export function App() {
         onNewChat={handleNewChat}
         onCreateShareUrl={handleCreateShareUrl}
         onOpenCreateBot={() => setIsCreateBotModalOpen(true)}
-        botShareUrl={
-          activeChat.botId
-            ? `${window.location.origin}/?bot=${encodeURIComponent(activeChat.botId)}`
-            : undefined
-        }
         onUploadFiles={isBotSession ? undefined : handleUploadFiles}
         isUploading={uploadingFiles.length > 0}
       />
