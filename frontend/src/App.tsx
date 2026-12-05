@@ -457,6 +457,28 @@ export function App() {
   ]);
 
   useEffect(() => {
+    if (sharedChat || shareError || botInitPendingRef.current) return;
+    if (new URLSearchParams(window.location.search).get("share")) return;
+
+    const nextUrl =
+      activeChat.messages.length > 0 || activeChat.documentIds.length > 0 || activeChat.botId
+        ? `/?chat=${encodeURIComponent(activeChat.id)}`
+        : "/";
+
+    const current = window.location.pathname + window.location.search;
+    if (current !== nextUrl) {
+      window.history.replaceState({}, "", nextUrl);
+    }
+  }, [
+    activeChat.id,
+    activeChat.botId,
+    activeChat.messages.length,
+    activeChat.documentIds.length,
+    sharedChat,
+    shareError,
+  ]);
+
+  useEffect(() => {
     void loadDocuments();
     void loadHealth();
   }, [loadDocuments, loadHealth]);
@@ -1086,7 +1108,7 @@ export function App() {
               onClick={handleExitSharedView}
               className="mt-4 rounded-[var(--rb-r-md)] border border-zinc-200 bg-zinc-50 px-3.5 py-1.5 text-xs font-medium text-zinc-900 transition hover:bg-zinc-100 dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-zinc-100 dark:hover:bg-white/[0.1]"
             >
-              Go to Knowledge Base
+              Go to Simplora Knowledge Base
             </button>
           </div>
         ) : (

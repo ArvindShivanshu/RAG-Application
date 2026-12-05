@@ -566,7 +566,7 @@ export function ChatPanel({
           {messages.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center py-6 text-center sm:py-8">
               <h3 className="text-lg font-medium tracking-tight text-zinc-950 sm:text-xl dark:text-zinc-100">
-                <BlurText text="Ask your knowledge base" />
+                <BlurText text="Ask your Simplora Knowledge Base" />
               </h3>
               <p className="mt-1.5 max-w-md text-xs leading-relaxed text-zinc-500">
                 {indexedDocCount > 0
@@ -685,11 +685,10 @@ export function ChatPanel({
 
                             {!entry.isStreaming && (
                               <div
-                                className={`mt-2 flex items-center justify-start gap-0.5 transition-opacity duration-150 ${
-                                  copiedId === entry.id || speakingId === entry.id
-                                    ? "opacity-100"
-                                    : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-70"
-                                }`}
+                                className={`mt-2 flex items-center justify-start gap-0.5 transition-opacity duration-150 ${copiedId === entry.id || speakingId === entry.id
+                                  ? "opacity-100"
+                                  : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-70"
+                                  }`}
                               >
                                 <button
                                   type="button"

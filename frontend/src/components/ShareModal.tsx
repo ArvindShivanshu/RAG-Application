@@ -244,7 +244,7 @@ export function ShareModal({
                   : "Share a read-only link to this conversation"}
               </p>
               <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-                Anyone with the link can view this snapshot. Your Knowledge Base stays private.
+                Anyone with the link can view this snapshot. Your Simplora Knowledge Base stays private.
               </p>
             </div>
           </div>

@@ -258,7 +258,7 @@ export function DocumentSidebar({
         <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-zinc-200 px-3.5 sm:px-4 dark:border-white/[0.08]">
           <div className="min-w-0">
             <h1 className="truncate text-[17px] font-semibold tracking-[-0.02em] text-zinc-950 dark:text-white">
-              Knowledge Base
+              Simplora Knowledge Base
             </h1>
           </div>
           <div className="flex shrink-0 items-center gap-0.5">
