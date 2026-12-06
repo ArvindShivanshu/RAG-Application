@@ -198,7 +198,7 @@ export function ShareModal({
         </div>
 
         {/* Scope switcher */}
-        {targetMessageId && (
+        {initialMessageId && (
           <div className="mt-3.5 flex justify-center px-5">
             <div className="inline-flex rounded-full border border-zinc-200 bg-zinc-100 p-0.5 dark:border-white/[0.08] dark:bg-[#0f0f12]">
               <button
