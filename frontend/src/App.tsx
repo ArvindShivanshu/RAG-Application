@@ -399,25 +399,37 @@ export function App() {
     []
   );
 
-  const openPersonalizedBotChat = useCallback(
-    (bot: PersonalizedBotResponse) => {
-      const now = new Date().toISOString();
-      const newChat: ChatSession = {
-        id: `bot-${bot.bot_id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        title: bot.title,
-        titleGenerated: true,
-        messages: [],
-        documentIds: bot.document_ids,
-        botId: bot.bot_id,
-        botDocNames: bot.doc_names,
-        createdAt: now,
-        updatedAt: now,
-      };
-      setChats((prev) => [newChat, ...prev]);
-      setActiveChatId(newChat.id);
-    },
-    []
-  );
+  const openPersonalizedBotChat = useCallback((bot: PersonalizedBotResponse) => {
+    const existingEmpty = chatsRef.current.find(
+      (chat) => chat.botId === bot.bot_id && chat.messages.length === 0
+    );
+    if (existingEmpty) {
+      setActiveChatId(existingEmpty.id);
+      return;
+    }
+    const now = new Date().toISOString();
+    const newChat: ChatSession = {
+      id: `bot-${bot.bot_id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: bot.title,
+      titleGenerated: true,
+      messages: [],
+      documentIds: bot.document_ids,
+      botId: bot.bot_id,
+      botDocNames: bot.doc_names,
+      createdAt: now,
+      updatedAt: now,
+    };
+    setChats((prev) => {
+      const alreadyEmpty = prev.find(
+        (chat) => chat.botId === bot.bot_id && chat.messages.length === 0
+      );
+      if (alreadyEmpty) return prev;
+      return [newChat, ...prev];
+    });
+    setActiveChatId(newChat.id);
+  }, []);
+
+  const handledBotIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -426,6 +438,10 @@ export function App() {
       botInitPendingRef.current = false;
       return;
     }
+    if (handledBotIdRef.current === botId) {
+      return;
+    }
+    handledBotIdRef.current = botId;
     void (async () => {
       try {
         const bot = await fetchPersonalizedBot(botId);
