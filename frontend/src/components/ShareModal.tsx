@@ -5,6 +5,7 @@ import {
   Globe,
   Link2,
   Loader2,
+  Mail,
   Maximize2,
   Minimize2,
   Send,
@@ -109,18 +110,21 @@ export function ShareModal({
     }
   };
 
-  const handleQuickShare = async (platform: "whatsapp" | "telegram" | "open") => {
+  const handleQuickShare = async (platform: "whatsapp" | "telegram" | "email" | "open") => {
     const url = await ensureShareUrl();
     if (!url) return;
-    const shareText = `${chatTitle || "Shared RAG Chat"} — ${url}`;
+    const title = chatTitle || "Shared RAG Chat";
+    const shareText = `${title} — ${url}`;
     if (platform === "whatsapp") {
       window.open(`https://wa.me/?text=${encodeURIComponent(shareText)}`, "_blank", "noopener");
     } else if (platform === "telegram") {
       window.open(
-        `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(chatTitle || "Shared RAG Chat")}`,
+        `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(title)}`,
         "_blank",
         "noopener"
       );
+    } else if (platform === "email") {
+      window.location.href = `mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(shareText)}`;
     } else {
       window.open(url, "_blank", "noopener");
     }
@@ -256,7 +260,7 @@ export function ShareModal({
               onClick={() => void handleQuickShare("whatsapp")}
               title="Share via WhatsApp"
               aria-label="Share via WhatsApp"
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-zinc-50 text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-50 dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-zinc-300 dark:hover:bg-white/[0.1]"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-zinc-50 text-zinc-600 transition hover:border-[#25D366]/60 hover:bg-[#25D366]/10 hover:text-[#25D366] disabled:opacity-50 dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-zinc-300 dark:hover:border-[#25D366]/60 dark:hover:bg-[#25D366]/15 dark:hover:text-[#25D366]"
             >
               <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 fill-current" aria-hidden="true">
                 <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2zm5.8 14.08c-.24.68-1.41 1.3-1.95 1.38-.5.07-1.13.1-1.83-.12-.42-.13-.96-.31-1.66-.61-2.92-1.26-4.83-4.2-4.98-4.4-.14-.19-1.19-1.58-1.19-3.02 0-1.44.75-2.14 1.02-2.43.27-.29.58-.36.78-.36.19 0 .39 0 .56.01.18.01.42-.07.66.5.24.58.83 2.02.9 2.17.07.15.12.32.02.51-.1.19-.15.32-.29.49-.15.17-.31.38-.44.51-.15.15-.3.31-.13.61.17.29.76 1.25 1.63 2.02 1.12.99 2.06 1.3 2.35 1.44.29.15.46.12.63-.07.17-.19.73-.85.92-1.14.19-.29.39-.24.66-.15.27.1 1.7.8 1.99.95.29.15.49.22.56.34.07.12.07.7-.17 1.38z" />
@@ -268,9 +272,19 @@ export function ShareModal({
               onClick={() => void handleQuickShare("telegram")}
               title="Share via Telegram"
               aria-label="Share via Telegram"
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-zinc-50 text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-50 dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-zinc-300 dark:hover:bg-white/[0.1]"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-zinc-50 text-zinc-600 transition hover:border-[#229ED9]/60 hover:bg-[#229ED9]/10 hover:text-[#229ED9] disabled:opacity-50 dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-zinc-300 dark:hover:border-[#229ED9]/60 dark:hover:bg-[#229ED9]/15 dark:hover:text-[#229ED9]"
             >
               <Send className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={isCreating}
+              onClick={() => void handleQuickShare("email")}
+              title="Share via Email"
+              aria-label="Share via Email"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-zinc-50 text-zinc-600 transition hover:border-[#EA4335]/60 hover:bg-[#EA4335]/10 hover:text-[#EA4335] disabled:opacity-50 dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-zinc-300 dark:hover:border-[#EA4335]/60 dark:hover:bg-[#EA4335]/15 dark:hover:text-[#EA4335]"
+            >
+              <Mail className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
