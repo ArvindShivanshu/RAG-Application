@@ -78,12 +78,17 @@ export function CreateBotPage({
   const [statusText, setStatusText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [createdBot, setCreatedBot] = useState<PersonalizedBotResponse | null>(null);
+  const [inspectedChatId, setInspectedChatId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [copiedHistoryId, setCopiedHistoryId] = useState<string | null>(null);
 
-  const botUrl = createdBot
+  const inspectedBot = createdBots.find((b) => b.id === inspectedChatId) ?? null;
+  const activeShareUrl = createdBot
     ? `${window.location.origin}/?bot=${encodeURIComponent(createdBot.bot_id)}`
-    : "";
+    : inspectedBot?.botId
+      ? `${window.location.origin}/?bot=${encodeURIComponent(inspectedBot.botId)}`
+      : "";
+  const botUrl = activeShareUrl;
 
   const resetForm = () => {
     if (isCreating) return;
@@ -94,6 +99,7 @@ export function CreateBotPage({
     setStatusText("");
     setError(null);
     setCreatedBot(null);
+    setInspectedChatId(null);
     setCopied(false);
   };
 
@@ -194,14 +200,23 @@ export function CreateBotPage({
             ? `${window.location.origin}/?bot=${encodeURIComponent(botChat.botId)}`
             : "";
           const isCopied = copiedHistoryId === botChat.id;
+          const isSelected = inspectedChatId === botChat.id && !createdBot;
           return (
             <div
               key={botChat.id}
-              className="group flex items-center justify-between gap-1.5 rounded-[var(--rb-r-md)] border border-transparent px-2.5 py-1.5 text-zinc-600 transition hover:border-zinc-200 hover:bg-white/80 hover:text-zinc-950 dark:text-zinc-400 dark:hover:border-white/[0.06] dark:hover:bg-white/[0.03] dark:hover:text-zinc-200"
+              className={`group flex items-center justify-between gap-1.5 rounded-[var(--rb-r-md)] border px-2.5 py-1.5 transition ${
+                isSelected
+                  ? "border-zinc-300 bg-white text-zinc-950 dark:border-white/[0.14] dark:bg-white/[0.07] dark:text-white"
+                  : "border-transparent text-zinc-600 hover:border-zinc-200 hover:bg-white/80 hover:text-zinc-950 dark:text-zinc-400 dark:hover:border-white/[0.06] dark:hover:bg-white/[0.03] dark:hover:text-zinc-200"
+              }`}
             >
               <button
                 type="button"
-                onClick={() => onSelectCreatedBot?.(botChat.id)}
+                onClick={() => {
+                  setCreatedBot(null);
+                  setCopied(false);
+                  setInspectedChatId(botChat.id);
+                }}
                 title={botChat.botDocNames?.length ? `${botChat.title} — ${botChat.botDocNames.join(", ")}` : botChat.title}
                 className="flex min-w-0 flex-1 items-center gap-2 text-left"
               >
@@ -279,6 +294,15 @@ export function CreateBotPage({
               {createdBots.length}
             </span>
           </div>
+          {(inspectedBot || createdBot) && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="text-[11px] font-medium text-zinc-600 transition hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100"
+            >
+              New bot
+            </button>
+          )}
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">{renderBotList()}</div>
@@ -329,16 +353,113 @@ export function CreateBotPage({
         <main className="min-h-0 flex-1 overflow-y-auto px-4 py-8 sm:px-10 sm:py-12">
           <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center space-y-10">
             <section className="space-y-6">
-              <div>
-                <h1 className="text-xl font-semibold tracking-tight text-zinc-950 sm:text-2xl dark:text-zinc-100">
-                  Create personalized chatbot
-                </h1>
-                <p className="mt-1.5 text-xs leading-relaxed text-zinc-500 sm:text-sm">
-                  Upload a document to generate a dedicated, prompt-only shareable chatbot link.
-                </p>
-              </div>
+              {inspectedBot && !createdBot ? (
+                <div className="space-y-5">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <Bot className="h-5 w-5 shrink-0 text-zinc-600 dark:text-zinc-300" />
+                      <h1 className="text-xl font-semibold tracking-tight text-zinc-950 sm:text-2xl dark:text-zinc-100">
+                        {inspectedBot.title}
+                      </h1>
+                    </div>
+                    <p className="mt-1.5 text-xs text-zinc-500">
+                      Created{" "}
+                      {new Date(inspectedBot.createdAt).toLocaleString(undefined, {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}{" "}
+                      · Prompt-only shared chatbot
+                    </p>
+                  </div>
 
-              {createdBot ? (
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                      Attached document{inspectedBot.botDocNames?.length === 1 ? "" : "s"}
+                    </p>
+                    <div className="space-y-1.5">
+                      {(inspectedBot.botDocNames ?? []).map((name, idx) => (
+                        <div
+                          key={`${name}-${idx}`}
+                          className="flex items-center justify-between gap-2 rounded-[var(--rb-r-md)] border border-zinc-200 px-3 py-2 text-xs dark:border-white/[0.08]"
+                        >
+                          <span className="flex min-w-0 items-center gap-2 text-zinc-700 dark:text-zinc-200">
+                            <FileText className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                            <span className="truncate">{name}</span>
+                          </span>
+                          <span
+                            title="Indexed"
+                            className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white"
+                          >
+                            <Check className="h-2.5 w-2.5 stroke-[3]" />
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                      Shareable link
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        readOnly
+                        value={botUrl}
+                        onFocus={(e) => e.currentTarget.select()}
+                        className="h-10 flex-1 rounded-[var(--rb-r-md)] border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-800 focus:outline-none dark:border-white/[0.1] dark:bg-white/[0.03] dark:text-zinc-200"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleCopy()}
+                        className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[var(--rb-r-md)] bg-zinc-950 px-3.5 text-xs font-medium text-white transition hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+                      >
+                        {copied ? (
+                          <Check className="h-3.5 w-3.5" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        <span>{copied ? "Copied" : "Copy"}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1">
+                    <button
+                      type="button"
+                      onClick={resetForm}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-zinc-500 transition hover:text-zinc-950 dark:hover:text-zinc-200"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Create new chatbot
+                    </button>
+                    {onSelectCreatedBot && (
+                      <button
+                        type="button"
+                        onClick={() => onSelectCreatedBot(inspectedBot.id)}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-[var(--rb-r-md)] border border-zinc-200 px-3.5 text-xs font-medium text-zinc-800 transition hover:bg-zinc-100 dark:border-white/[0.1] dark:text-zinc-200 dark:hover:bg-white/[0.06]"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        Open chat
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <h1 className="text-xl font-semibold tracking-tight text-zinc-950 sm:text-2xl dark:text-zinc-100">
+                      Create personalized chatbot
+                    </h1>
+                    <p className="mt-1.5 text-xs leading-relaxed text-zinc-500 sm:text-sm">
+                      Upload a document to generate a dedicated, prompt-only shareable chatbot link.
+                    </p>
+                  </div>
+
+                  {createdBot ? (
                 <div className="space-y-4">
                   <div className="rounded-[var(--rb-r-md)] border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3.5">
                     <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
@@ -546,6 +667,8 @@ export function CreateBotPage({
                     </div>
                   )}
                 </div>
+              )}
+                </>
               )}
             </section>
 
