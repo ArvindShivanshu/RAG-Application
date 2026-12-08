@@ -173,6 +173,9 @@ function loadStoredChatState(): {
             documentIds: Array.isArray(item.documentIds) ? item.documentIds : [],
             ...(typeof item.botId === "string" && item.botId ? { botId: item.botId } : {}),
             ...(Array.isArray(item.botDocNames) ? { botDocNames: item.botDocNames } : {}),
+            ...(typeof item.botCreatedByMe === "boolean"
+              ? { botCreatedByMe: item.botCreatedByMe }
+              : {}),
             createdAt: typeof item.createdAt === "string" ? item.createdAt : new Date().toISOString(),
             updatedAt: typeof item.updatedAt === "string" ? item.updatedAt : new Date().toISOString(),
           }));
@@ -388,6 +391,7 @@ export function App() {
         documentIds: bot.document_ids,
         botId: bot.bot_id,
         botDocNames: bot.doc_names,
+        botCreatedByMe: true,
         createdAt: now,
         updatedAt: now,
       };
@@ -416,6 +420,7 @@ export function App() {
       documentIds: bot.document_ids,
       botId: bot.bot_id,
       botDocNames: bot.doc_names,
+      botCreatedByMe: false,
       createdAt: now,
       updatedAt: now,
     };
@@ -1122,7 +1127,13 @@ export function App() {
   };
 
   if (isCreateBotPage) {
-    const createdBots = chats.filter((chat) => Boolean(chat.botId));
+    const seenBotIds = new Set<string>();
+    const createdBots = chats.filter((chat) => {
+      if (!chat.botId || chat.botCreatedByMe === false) return false;
+      if (seenBotIds.has(chat.botId)) return false;
+      seenBotIds.add(chat.botId);
+      return true;
+    });
     return (
       <CreateBotPage
         theme={theme}

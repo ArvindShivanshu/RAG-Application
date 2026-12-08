@@ -88,6 +88,7 @@ export interface ChatSession {
   documentIds: string[];
   botId?: string;
   botDocNames?: string[];
+  botCreatedByMe?: boolean;
   createdAt: string;
   updatedAt: string;
 }
