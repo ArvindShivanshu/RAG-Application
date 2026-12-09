@@ -22,6 +22,7 @@ import {
   uploadDocument,
 } from "../api/client";
 import type { ChatSession } from "../types/rag";
+import { QuickShareButtons } from "./QuickShareButtons";
 import type { UploadProgressState } from "./UploadDropPill";
 
 const SUPPORTED_EXTENSIONS = new Set([
@@ -427,7 +428,7 @@ export function CreateBotPage({
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                     <button
                       type="button"
                       onClick={resetForm}
@@ -436,16 +437,19 @@ export function CreateBotPage({
                       <Plus className="h-3.5 w-3.5" />
                       Create new chatbot
                     </button>
-                    {onSelectCreatedBot && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectCreatedBot(inspectedBot.id)}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-[var(--rb-r-md)] border border-zinc-200 px-3.5 text-xs font-medium text-zinc-800 transition hover:bg-zinc-100 dark:border-white/[0.1] dark:text-zinc-200 dark:hover:bg-white/[0.06]"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                        Open chat
-                      </button>
-                    )}
+                    <div className="flex items-center gap-2">
+                      <QuickShareButtons title={inspectedBot.title} onGetUrl={() => botUrl} />
+                      {onSelectCreatedBot && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectCreatedBot(inspectedBot.id)}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-[var(--rb-r-md)] border border-zinc-200 px-3.5 text-xs font-medium text-zinc-800 transition hover:bg-zinc-100 dark:border-white/[0.1] dark:text-zinc-200 dark:hover:bg-white/[0.06]"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          Open chat
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               ) : (
@@ -488,7 +492,7 @@ export function CreateBotPage({
                     </button>
                   </div>
 
-                  <div className="flex items-center justify-between pt-1">
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                     <button
                       type="button"
                       onClick={resetForm}
@@ -497,16 +501,19 @@ export function CreateBotPage({
                       <Plus className="h-3.5 w-3.5" />
                       Create another
                     </button>
-                    {onOpenBotChat && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenBotChat(createdBot)}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-[var(--rb-r-md)] border border-zinc-200 px-3.5 text-xs font-medium text-zinc-800 transition hover:bg-zinc-100 dark:border-white/[0.1] dark:text-zinc-200 dark:hover:bg-white/[0.06]"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                        Open chat
-                      </button>
-                    )}
+                    <div className="flex items-center gap-2">
+                      <QuickShareButtons title={createdBot.title} onGetUrl={() => botUrl} />
+                      {onOpenBotChat && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenBotChat(createdBot)}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-[var(--rb-r-md)] border border-zinc-200 px-3.5 text-xs font-medium text-zinc-800 transition hover:bg-zinc-100 dark:border-white/[0.1] dark:text-zinc-200 dark:hover:bg-white/[0.06]"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          Open chat
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               ) : (
