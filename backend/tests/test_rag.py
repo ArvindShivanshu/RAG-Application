@@ -23,6 +23,7 @@ from app.rag_service import (
     RagConfigurationError,
     _invoke_with_fallback,
     _normalize_rag_answer,
+    _reciprocal_rank_fusion,
     answer_question,
     generate_chat_title,
     retrieve_relevant_chunks,
@@ -620,8 +621,8 @@ async def test_document_overview_query_ignores_stale_history_and_fetches_leading
     assert "what is this doc. about" in embeddings.queries[0]
     assert "authenticator" not in embeddings.queries[0]
     assert "Spam folder" not in embeddings.queries[0]
-    assert len(db.statements) == 2
-    assert "chunk_index ASC" in str(db.statements[1])
+    assert len(db.statements) == 3
+    assert "chunk_index ASC" in str(db.statements[-1])
     assert len(chat_model.recorded_messages[0]) == 2
     assert isinstance(chat_model.recorded_messages[0][0], SystemMessage)
     assert isinstance(chat_model.recorded_messages[0][1], HumanMessage)
@@ -1055,3 +1056,58 @@ def test_personalized_bot_endpoints_and_cross_workspace_query_scope(
             assert "workspace_id" not in captured
     finally:
         main.app.dependency_overrides.clear()
+
+
+def test_reciprocal_rank_fusion_combines_vector_and_fts_ranks() -> None:
+    doc_id = uuid.uuid4()
+    c1 = RetrievedChunk(
+        chunk_id=uuid.uuid4(),
+        document_id=doc_id,
+        filename="guide.pdf",
+        chunk_index=0,
+        similarity_score=0.91,
+        content="Chunk 1",
+        source_metadata={},
+    )
+    c2 = RetrievedChunk(
+        chunk_id=uuid.uuid4(),
+        document_id=doc_id,
+        filename="guide.pdf",
+        chunk_index=1,
+        similarity_score=0.85,
+        content="Chunk 2",
+        source_metadata={},
+    )
+    c3 = RetrievedChunk(
+        chunk_id=uuid.uuid4(),
+        document_id=doc_id,
+        filename="guide.pdf",
+        chunk_index=2,
+        similarity_score=0.72,
+        content="Chunk 3",
+        source_metadata={},
+    )
+
+    # c2 appears in both rankings (#2 vector, #1 FTS) so RRF promotes it above c1 (#1 vector only).
+    fused = _reciprocal_rank_fusion([c1, c2], [c2, c3], limit=2, rrf_k=60)
+    assert [chunk.chunk_id for chunk in fused] == [c2.chunk_id, c1.chunk_id]
+
+
+async def test_retrieve_relevant_chunks_runs_hybrid_search_with_query_text() -> None:
+    db = _FakeAsyncSession(_sample_rows())
+    query_vec = [0.5] + [0.0] * (settings.openai_embedding_dimensions - 1)
+
+    chunks = await retrieve_relevant_chunks(
+        db,  # type: ignore[arg-type]
+        query_vec,
+        top_k=2,
+        query_text="pgvector HNSW index",
+    )
+
+    assert len(chunks) == 2
+    assert len(db.statements) == 2
+    vector_sql = str(db.statements[0].compile())
+    fts_sql = str(db.statements[1].compile())
+    assert "<=>" in vector_sql or "cosine_distance" in vector_sql.lower()
+    assert "websearch_to_tsquery" in fts_sql.lower()
+    assert "ts_rank_cd" in fts_sql.lower()

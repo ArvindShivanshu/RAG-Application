@@ -80,6 +80,24 @@ async def _ensure_workspace_column(conn: AsyncConnection) -> None:
         )
 
 
+async def _ensure_hybrid_search_schema(conn: AsyncConnection) -> None:
+    """Add generated tsvector column and GIN index on existing PostgreSQL deployments if missing."""
+    if getattr(getattr(conn, "dialect", None), "name", None) == "postgresql":
+        await conn.execute(
+            text(
+                "ALTER TABLE document_chunks "
+                "ADD COLUMN IF NOT EXISTS search_vector tsvector "
+                "GENERATED ALWAYS AS (to_tsvector('english', content)) STORED"
+            )
+        )
+        await conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_document_chunks_search_vector_gin "
+                "ON document_chunks USING gin (search_vector)"
+            )
+        )
+
+
 async def init_db(target_engine: AsyncEngine | None = None) -> None:
     """Enable pgvector and create ORM tables if they do not exist."""
     global _db_initialized
@@ -91,6 +109,7 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
             await enable_pgvector(conn)
             await conn.run_sync(Base.metadata.create_all)
             await _ensure_workspace_column(conn)
+            await _ensure_hybrid_search_schema(conn)
     except SQLAlchemyError:
         # Managed PostgreSQL roles may have pgvector pre-installed without
         # CREATE EXTENSION privileges; fall back if the extension already exists.
@@ -103,6 +122,7 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
         async with db_engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
             await _ensure_workspace_column(conn)
+            await _ensure_hybrid_search_schema(conn)
     if target_engine is None:
         _db_initialized = True
     logger.info("Initialized pgvector and database schema on %s", settings.masked_database_url)

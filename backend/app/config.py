@@ -181,6 +181,14 @@ class Settings(BaseSettings):
     )
 
     rag_top_k: int = Field(default=6, ge=1, le=20, alias="RAG_TOP_K")
+    rag_hybrid_enabled: bool = Field(default=True, alias="RAG_HYBRID_ENABLED")
+    rag_rrf_k: int = Field(default=60, ge=1, le=500, alias="RAG_RRF_K")
+    rag_hybrid_candidate_multiplier: int = Field(
+        default=3,
+        ge=1,
+        le=10,
+        alias="RAG_HYBRID_CANDIDATE_MULTIPLIER",
+    )
     cors_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"],
         alias="CORS_ORIGINS",

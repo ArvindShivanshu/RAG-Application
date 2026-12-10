@@ -1,8 +1,8 @@
-# Simplora Knowledge Base — pgvector RAG Engine
+# Simplora Knowledge Base — Hybrid pgvector + Full-Text RAG Engine
 
 > **Live Demo:** https://rag-simplora.vercel.app/
 
-A production-ready, Dockerized Retrieval-Augmented Generation (RAG) chatbot and knowledge-base assistant built with **React + TypeScript + Tailwind CSS**, **FastAPI**, **LangChain**, **pypdf**, **SQLAlchemy 2.0 (async)**, and **PostgreSQL 16 + pgvector**.
+A production-ready, Dockerized Retrieval-Augmented Generation (RAG) chatbot and knowledge-base assistant built with **React + TypeScript + Tailwind CSS**, **FastAPI**, **LangChain**, **pypdf**, **SQLAlchemy 2.0 (async)**, and **PostgreSQL 16 + pgvector + GIN Full-Text Search (Hybrid RRF)**.
 
 Upload **PDF, Word (`.docx`), PowerPoint (`.pptx`), Excel (`.xlsx`), CSV/TSV, HTML, JSON, YAML, XML, TXT, or Markdown** files, scope conversations per chat using pinned documents, attach or paste **images** directly into the chat composer, stream strictly grounded answers with inline source citations and **interactive Generative UI widgets** (diagrams, simulators/calculators, charts, timelines, checklists, and module cards), share read-only conversation snapshots, build **personalized document chatbots** on `/create-chatbot`, and evaluate the pipeline with a built-in **RAG evaluation harness**.
 
@@ -56,6 +56,7 @@ This project is designed not only as a standalone document assistant, but as a c
 
 ### Built-in Capabilities for Business Deployments
 
+- **Hybrid Search (Dense + Lexical + RRF)** — Combines `pgvector` HNSW cosine similarity (`vector_cosine_ops`) with PostgreSQL full-text search (`tsvector` + `GIN` index + `ts_rank_cd`) and merges rankings via Reciprocal Rank Fusion (`RRF`) for stronger recall on both semantic concepts and exact terms/IDs.
 - **Strict Grounding (Low Hallucination Risk)** — The RAG system prompt (`RAG_SYSTEM_PROMPT` in `backend/app/rag_service.py`) constrains answers to retrieved context chunks, refuses out-of-scope queries with a deterministic fallback message, and tracks exact contributing chunks and similarity scores.
 - **Scoped Knowledge Isolation (`document_ids`)** — Both `/api/rag/query` and `/api/rag/stream` accept an optional `document_ids` array. One PostgreSQL + pgvector instance can safely power multiple teams, product tiers, or customer workspaces by filtering vector search per `document_ids`.
 - **White-Label API & Live Streaming** — Existing websites, CRM sidebars, Slack/Teams bots, or mobile apps can call `POST /api/rag/stream` (SSE) or `POST /api/rag/query` (JSON) directly while keeping `GEMINI_API_KEY` / `OPENAI_API_KEY` strictly on the backend.
@@ -158,6 +159,9 @@ All settings are loaded from `.env` via `backend/app/config.py`:
 | `OPENAI_API_KEY` | — | OpenAI key (required when `LLM_PROVIDER=openai`) |
 | `EMBEDDING_DIMENSIONS` | `1536` | Vector dimension stored in `document_chunks.embedding` (`pgvector`) |
 | `RAG_TOP_K` | `6` | Maximum chunks retrieved per query (`1`–`20`) |
+| `RAG_HYBRID_ENABLED` | `true` | Enables hybrid `pgvector` cosine + PostgreSQL `tsvector` FTS retrieval with RRF |
+| `RAG_RRF_K` | `60` | Reciprocal Rank Fusion smoothing constant (`1`–`500`) |
+| `RAG_HYBRID_CANDIDATE_MULTIPLIER` | `3` | Candidate pool multiplier per retrieval branch before RRF (`1`–`10`) |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | `1000` / `200` | Text splitter window and overlap in characters |
 | `MAX_UPLOAD_SIZE_MB` | `25` | Maximum upload file size per document (`1`–`200` MB) |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Allowed frontend origins |
@@ -208,10 +212,10 @@ All settings are loaded from `.env` via `backend/app/config.py`:
 │   │   ├── config.py            # Typed Pydantic settings
 │   │   ├── database.py          # Async SQLAlchemy engine, pgvector extension & schema setup
 │   │   ├── eval_harness.py      # Offline & live RAG evaluation and regression CLI harness
-│   │   ├── models.py            # Document & DocumentChunk (Vector(1536)) ORM models
+│   │   ├── models.py            # Document & DocumentChunk (Vector(1536) + tsvector GIN) ORM models
 │   │   ├── schemas.py           # Pydantic request/response & ImageAttachment schemas
 │   │   ├── ingestion_service.py # Multi-format extraction (PDF/Office/CSV/HTML/text), chunking & TPM retry
-│   │   ├── rag_service.py       # Query rewriting, pgvector retrieval, multimodal prompting & streaming
+│   │   ├── rag_service.py       # Query rewriting, hybrid pgvector+FTS RRF retrieval, multimodal prompting & streaming
 │   │   ├── openai_errors.py     # Shared error formatting helpers
 │   │   ├── routers/
 │   │   │   ├── __init__.py

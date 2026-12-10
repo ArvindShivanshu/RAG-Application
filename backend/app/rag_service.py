@@ -1,4 +1,4 @@
-"""Core RAG retrieval (pgvector cosine similarity) and grounded OpenAI generation."""
+"""Core RAG retrieval (pgvector + PostgreSQL FTS hybrid search with RRF) and generation."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from typing import Any
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
-from sqlalchemy import literal, or_, select
+from sqlalchemy import func, literal, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -561,6 +561,25 @@ async def _execute_chunk_query(db: AsyncSession, stmt: Any) -> list[RetrievedChu
     return chunks
 
 
+def _apply_chunk_scope(
+    stmt: Any,
+    *,
+    document_ids: Sequence[uuid.UUID] | None = None,
+    workspace_id: str | None = None,
+) -> Any:
+    """Apply workspace and explicit document_ids filters to a DocumentChunk query."""
+    if workspace_id is not None:
+        if document_ids is not None:
+            stmt = stmt.where(
+                or_(Document.workspace_id == workspace_id, Document.workspace_id.is_(None))
+            )
+        else:
+            stmt = stmt.where(Document.workspace_id == workspace_id)
+    if document_ids is not None:
+        stmt = stmt.where(Document.id.in_(document_ids))
+    return stmt
+
+
 async def _retrieve_leading_chunks(
     db: AsyncSession,
     *,
@@ -577,15 +596,7 @@ async def _retrieve_leading_chunks(
         .join(Document, DocumentChunk.document_id == Document.id)
         .where(Document.status == DocumentStatus.INDEXED.value)
     )
-    if workspace_id is not None:
-        if document_ids is not None:
-            stmt = stmt.where(
-                or_(Document.workspace_id == workspace_id, Document.workspace_id.is_(None))
-            )
-        else:
-            stmt = stmt.where(Document.workspace_id == workspace_id)
-    if document_ids is not None:
-        stmt = stmt.where(Document.id.in_(document_ids))
+    stmt = _apply_chunk_scope(stmt, document_ids=document_ids, workspace_id=workspace_id)
     stmt = stmt.order_by(DocumentChunk.chunk_index.asc()).limit(limit)
     return await _execute_chunk_query(db, stmt)
 
@@ -609,6 +620,75 @@ def _merge_unique_chunks(
     return merged
 
 
+def _reciprocal_rank_fusion(
+    vector_chunks: Sequence[RetrievedChunk],
+    fts_chunks: Sequence[RetrievedChunk],
+    *,
+    limit: int,
+    rrf_k: int = 60,
+) -> list[RetrievedChunk]:
+    """Fuse dense vector and full-text search rankings via Reciprocal Rank Fusion."""
+    scores: dict[uuid.UUID, float] = {}
+    chunks_by_id: dict[uuid.UUID, RetrievedChunk] = {}
+
+    for rank, chunk in enumerate(vector_chunks, start=1):
+        scores[chunk.chunk_id] = scores.get(chunk.chunk_id, 0.0) + 1.0 / (rrf_k + rank)
+        chunks_by_id[chunk.chunk_id] = chunk
+
+    for rank, chunk in enumerate(fts_chunks, start=1):
+        scores[chunk.chunk_id] = scores.get(chunk.chunk_id, 0.0) + 1.0 / (rrf_k + rank)
+        chunks_by_id.setdefault(chunk.chunk_id, chunk)
+
+    ranked_ids = sorted(scores, key=lambda cid: scores[cid], reverse=True)
+    return [chunks_by_id[cid] for cid in ranked_ids[:limit]]
+
+
+async def _retrieve_vector_chunks(
+    db: AsyncSession,
+    query_vector: list[float],
+    *,
+    limit: int,
+    document_ids: Sequence[uuid.UUID] | None = None,
+    workspace_id: str | None = None,
+) -> list[RetrievedChunk]:
+    """Fetch top-N chunks ordered by pgvector cosine distance."""
+    distance_expr = DocumentChunk.embedding.cosine_distance(query_vector).label("distance")
+    stmt = (
+        select(DocumentChunk, Document.filename, distance_expr)
+        .join(Document, DocumentChunk.document_id == Document.id)
+        .where(Document.status == DocumentStatus.INDEXED.value)
+    )
+    stmt = _apply_chunk_scope(stmt, document_ids=document_ids, workspace_id=workspace_id)
+    stmt = stmt.order_by(distance_expr.asc()).limit(limit)
+    return await _execute_chunk_query(db, stmt)
+
+
+async def _retrieve_fts_chunks(
+    db: AsyncSession,
+    query_text: str,
+    query_vector: list[float],
+    *,
+    limit: int,
+    document_ids: Sequence[uuid.UUID] | None = None,
+    workspace_id: str | None = None,
+) -> list[RetrievedChunk]:
+    """Fetch top-N chunks matching PostgreSQL full-text search ordered by ts_rank_cd."""
+    ts_query = func.websearch_to_tsquery("english", query_text)
+    rank_expr = func.ts_rank_cd(DocumentChunk.search_vector, ts_query)
+    distance_expr = DocumentChunk.embedding.cosine_distance(query_vector).label("distance")
+    stmt = (
+        select(DocumentChunk, Document.filename, distance_expr)
+        .join(Document, DocumentChunk.document_id == Document.id)
+        .where(
+            Document.status == DocumentStatus.INDEXED.value,
+            DocumentChunk.search_vector.op("@@")(ts_query),
+        )
+    )
+    stmt = _apply_chunk_scope(stmt, document_ids=document_ids, workspace_id=workspace_id)
+    stmt = stmt.order_by(rank_expr.desc(), distance_expr.asc()).limit(limit)
+    return await _execute_chunk_query(db, stmt)
+
+
 async def retrieve_relevant_chunks(
     db: AsyncSession,
     query_vector: list[float],
@@ -616,30 +696,49 @@ async def retrieve_relevant_chunks(
     top_k: int | None = None,
     document_ids: Sequence[uuid.UUID] | None = None,
     workspace_id: str | None = None,
+    query_text: str | None = None,
 ) -> list[RetrievedChunk]:
-    """Perform cosine similarity search in PostgreSQL via pgvector and return top-k chunks."""
+    """Perform hybrid (pgvector cosine + PostgreSQL FTS with RRF) or vector-only search."""
     if document_ids is not None and len(document_ids) == 0:
         return []
 
     limit = top_k if top_k is not None else settings.rag_top_k
-    distance_expr = DocumentChunk.embedding.cosine_distance(query_vector).label("distance")
+    cleaned_query = (query_text or "").strip()
+    use_hybrid = settings.rag_hybrid_enabled and bool(cleaned_query)
 
-    stmt = (
-        select(DocumentChunk, Document.filename, distance_expr)
-        .join(Document, DocumentChunk.document_id == Document.id)
-        .where(Document.status == DocumentStatus.INDEXED.value)
+    if not use_hybrid:
+        return await _retrieve_vector_chunks(
+            db,
+            query_vector,
+            limit=limit,
+            document_ids=document_ids,
+            workspace_id=workspace_id,
+        )
+
+    candidate_limit = max(limit, limit * settings.rag_hybrid_candidate_multiplier)
+    vector_chunks = await _retrieve_vector_chunks(
+        db,
+        query_vector,
+        limit=candidate_limit,
+        document_ids=document_ids,
+        workspace_id=workspace_id,
     )
-    if workspace_id is not None:
-        if document_ids is not None:
-            stmt = stmt.where(
-                or_(Document.workspace_id == workspace_id, Document.workspace_id.is_(None))
-            )
-        else:
-            stmt = stmt.where(Document.workspace_id == workspace_id)
-    if document_ids is not None:
-        stmt = stmt.where(Document.id.in_(document_ids))
-    stmt = stmt.order_by(distance_expr.asc()).limit(limit)
-    return await _execute_chunk_query(db, stmt)
+    fts_chunks = await _retrieve_fts_chunks(
+        db,
+        cleaned_query,
+        query_vector,
+        limit=candidate_limit,
+        document_ids=document_ids,
+        workspace_id=workspace_id,
+    )
+    if not fts_chunks:
+        return vector_chunks[:limit]
+    return _reciprocal_rank_fusion(
+        vector_chunks,
+        fts_chunks,
+        limit=limit,
+        rrf_k=settings.rag_rrf_k,
+    )
 
 
 def _format_context(chunks: Sequence[RetrievedChunk]) -> str:
@@ -962,6 +1061,7 @@ async def _prepare_rag_context(
         query_vector,
         top_k=top_k,
         document_ids=document_ids,
+        query_text=retrieval_query,
         **({"workspace_id": workspace_id} if workspace_id is not None else {}),
     )
     if is_overview and chunks:
