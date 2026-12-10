@@ -56,7 +56,11 @@ export function QuickShareButtons({
         className="flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-zinc-50 text-zinc-600 transition hover:border-[#229ED9]/60 hover:bg-[#229ED9]/10 hover:text-[#229ED9] disabled:opacity-50 dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-zinc-300 dark:hover:border-[#229ED9]/60 dark:hover:bg-[#229ED9]/15 dark:hover:text-[#229ED9]"
       >
         <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden="true">
-          <path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z" />
+          <path
+            fillRule="evenodd"
+            clipRule="evenodd"
+            d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69.01-.03.01-.14-.05-.2-.06-.05-.14-.03-.21-.02-.09.02-1.49.95-4.22 2.79-.4.27-.76.41-1.08.4-.36-.01-1.04-.2-1.55-.37-.63-.2-1.12-.31-1.08-.66.02-.18.27-.36.74-.55 2.92-1.27 4.86-2.11 5.83-2.51 2.78-1.16 3.35-1.36 3.73-1.36.08 0 .27.02.39.12.1.08.13.19.14.27-.01.06.01.24 0 .38z"
+          />
         </svg>
       </button>
       <button
@@ -68,13 +72,17 @@ export function QuickShareButtons({
         className="group flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-zinc-50 text-zinc-600 transition hover:border-[#EA4335]/50 hover:bg-[#EA4335]/10 disabled:opacity-50 dark:border-white/[0.1] dark:bg-white/[0.05] dark:text-zinc-300 dark:hover:border-[#EA4335]/50 dark:hover:bg-[#EA4335]/15"
       >
         <svg
-          viewBox="0 0 24 24"
+          viewBox="-2 -2 28 28"
           className="h-4 w-4 fill-current group-hover:hidden"
           aria-hidden="true"
         >
-          <path d="M24 5.457v13.909c0 .904-.732 1.636-1.636 1.636h-3.819V11.73L12 16.64l-6.545-4.91v9.273H1.636A1.636 1.636 0 0 1 0 19.366V5.457c0-2.023 2.309-3.178 3.927-1.964L5.455 4.64 12 9.548l6.545-4.91 1.528-1.145C21.69 2.28 24 3.434 24 5.457z" />
+          <path d="M5.455 21.002H1.636A1.636 1.636 0 0 1 0 19.366V7.775l5.455 4.09v9.137z" opacity="0.85" />
+          <path d="M18.545 21.002h3.819A1.636 1.636 0 0 0 24 19.366V7.775l-5.455 4.09v9.137z" opacity="0.85" />
+          <path d="M18.545 11.865V4.638l1.528-1.145C21.69 2.28 24 3.434 24 5.457v2.318l-5.455 4.09z" opacity="0.65" />
+          <path d="M5.455 11.865V4.638L12 9.548l6.545-4.91v7.227L12 16.774l-6.545-4.909z" />
+          <path d="M0 7.775V5.457c0-2.023 2.309-3.178 3.927-1.964l1.528 1.145v7.227L0 7.775z" opacity="0.65" />
         </svg>
-        <svg viewBox="0 0 24 24" className="hidden h-4 w-4 group-hover:block" aria-hidden="true">
+        <svg viewBox="-2 -2 28 28" className="hidden h-4 w-4 group-hover:block" aria-hidden="true">
           <path
             fill="#4285F4"
             d="M5.455 21.002H1.636A1.636 1.636 0 0 1 0 19.366V7.775l5.455 4.09v9.137z"
