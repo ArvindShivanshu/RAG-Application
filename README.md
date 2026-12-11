@@ -8,6 +8,21 @@ Upload **PDF, Word (`.docx`), PowerPoint (`.pptx`), Excel (`.xlsx`), CSV/TSV, HT
 
 ---
 
+## How This Differs from Standard RAG
+
+| Capability | Standard / Basic RAG | Simplora Hybrid RAG |
+| :--- | :--- | :--- |
+| **Retrieval** | Vector similarity only (`pgvector` / FAISS) — misses exact IDs, codes, and rare keywords | **Hybrid Search (Dense + Lexical + RRF)**: combines `pgvector` HNSW cosine search with PostgreSQL `tsvector` (`GIN` + `ts_rank_cd`) via Reciprocal Rank Fusion |
+| **Broad Overview Queries** | *"What is this doc about?"* often misses title/intro chunks | Automatically detects overview queries, ignores stale follow-up history, and prepends leading chunks (`chunk_index` order) |
+| **Follow-up Handling** | Embeds short prompts like *"why?"* or *"tell me more"* verbatim | Rewrites short/pronoun follow-ups using recent chat history before embedding and FTS |
+| **Grounding & Safety** | Loosely prompted; often hallucinates or leaks system instructions | Strict context-only prompt, deterministic refusal when evidence is missing, and guards against credential/source-code extraction |
+| **Source Isolation & Sharing** | Global shared index with no per-chat scoping | Per-device `X-Workspace-Id` isolation, per-chat `Pinned sources` (`document_ids`), immutable `/?share=<id>` snapshots, and prompt-only `/?bot=<id>` chatbots |
+| **Output & UX** | Plain text/markdown answers | Streams **Generative UI widgets** (diagrams, simulators, charts, timelines, checklists, module cards), `[filename]` citation pills, and clickable follow-up prompts |
+| **Multimodal & Resilience** | Text-only, single model call fails on rate limits | Supports up to 4 pasted/attached images alongside docs, automatic Gemini fallback models (`GEMINI_FALLBACK_MODELS`), and an extractive fallback if LLMs are unavailable |
+| **Verification** | Manual ad-hoc testing | Built-in offline & live **RAG evaluation harness** (`backend/app/eval_harness.py`) |
+
+---
+
 ## How It Works (Visual Walkthrough)
 
 ### 1. Upload Documents, Scope Sources, Attach Images & Create Chatbots
