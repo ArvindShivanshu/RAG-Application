@@ -9,9 +9,11 @@ import json
 import logging
 import re
 import uuid
+import xml.etree.ElementTree as ET
 import zipfile
 from collections.abc import Awaitable, Callable, Sequence
 from html.parser import HTMLParser
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +31,7 @@ from pptx.exc import PackageNotFoundError as PptxPackageNotFoundError
 from pptx.shapes.group import GroupShape
 from pypdf import PdfReader
 from pypdf.errors import PdfReadError
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai_provider import ProviderConfigurationError, build_embeddings, format_provider_error
@@ -291,15 +293,76 @@ def _format_markdown_table(
     )
 
 
+_MAX_PDF_PAGES = 500
+_MAX_PPTX_GROUP_DEPTH = 10
+_MAX_XLSX_SHEETS = 50
+_MAX_XLSX_ROWS_PER_SHEET = 50_000
+_MAX_ZIP_ENTRIES = 2_000
+_MAX_ZIP_UNCOMPRESSED_BYTES = 100 * 1024 * 1024
+_MAX_ZIP_COMPRESSION_RATIO = 100
+
+_CANONICAL_CONTENT_TYPES: dict[str, str] = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".csv": "text/csv",
+    ".tsv": "text/tab-separated-values",
+    ".txt": "text/plain",
+    ".md": "text/markdown",
+    ".html": "text/html",
+    ".htm": "text/html",
+    ".json": "application/json",
+    ".rst": "text/x-rst",
+    ".xml": "application/xml",
+    ".yaml": "application/yaml",
+    ".yml": "application/yaml",
+    ".log": "text/plain",
+}
+
+
+def _validate_zip_archive(data: bytes, label: str) -> None:
+    """Inspect a ZIP-backed Office archive to reject zip bombs and malformed containers."""
+    if not data.startswith((b"PK\x03\x04", b"PK\x05\x06")):
+        raise InvalidDocumentError(f"Invalid {label} file header.")
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            infos = zf.infolist()
+            if len(infos) > _MAX_ZIP_ENTRIES:
+                raise InvalidDocumentError(
+                    f"Uploaded {label} archive exceeds maximum entry limit ({_MAX_ZIP_ENTRIES})."
+                )
+            total_uncompressed = sum(info.file_size for info in infos)
+            if total_uncompressed > _MAX_ZIP_UNCOMPRESSED_BYTES:
+                raise InvalidDocumentError(
+                    f"Uploaded {label} archive exceeds maximum uncompressed size limit."
+                )
+            total_compressed = max(sum(info.compress_size for info in infos), 1)
+            if total_uncompressed / total_compressed > _MAX_ZIP_COMPRESSION_RATIO:
+                raise InvalidDocumentError(
+                    f"Uploaded {label} archive has a suspicious compression ratio."
+                )
+    except zipfile.BadZipFile as exc:
+        raise InvalidDocumentError(
+            f"Could not parse the uploaded {label} file. Verify it is an unencrypted archive."
+        ) from exc
+
+
 def _extract_pdf_documents(filename: str, extension: str, data: bytes) -> list[LangChainDocument]:
     """Extract per-page text from PDF bytes using pypdf."""
+    if not data.lstrip().startswith(b"%PDF-"):
+        raise InvalidDocumentError("Invalid PDF file header.")
     try:
         reader = PdfReader(io.BytesIO(data))
-    except PdfReadError as exc:
+    except (PdfReadError, OSError, ValueError) as exc:
         raise InvalidDocumentError("Could not parse the uploaded PDF file.") from exc
 
     if reader.is_encrypted:
         raise InvalidDocumentError("Encrypted PDF files are not supported.")
+    if len(reader.pages) > _MAX_PDF_PAGES:
+        raise InvalidDocumentError(
+            f"Uploaded PDF exceeds maximum supported page count ({_MAX_PDF_PAGES})."
+        )
 
     documents: list[LangChainDocument] = []
     for page_index, page in enumerate(reader.pages, start=1):
@@ -327,9 +390,17 @@ def _extract_docx_documents(
     data: bytes,
 ) -> list[LangChainDocument]:
     """Extract ordered paragraphs and Markdown-formatted tables from a DOCX file."""
+    _validate_zip_archive(data, "DOCX")
     try:
         word_doc = docx.Document(io.BytesIO(data))
-    except (DocxPackageNotFoundError, zipfile.BadZipFile, KeyError, ValueError) as exc:
+    except (
+        DocxPackageNotFoundError,
+        zipfile.BadZipFile,
+        ET.ParseError,
+        KeyError,
+        OSError,
+        ValueError,
+    ) as exc:
         raise InvalidDocumentError(
             "Could not parse the uploaded DOCX file. Verify it is an unencrypted .docx archive."
         ) from exc
@@ -358,12 +429,14 @@ def _extract_docx_documents(
     ]
 
 
-def _collect_pptx_shape_blocks(shape: Any) -> list[str]:
+def _collect_pptx_shape_blocks(shape: Any, *, depth: int = 0) -> list[str]:
     """Recursively extract text and Markdown tables from PowerPoint shapes."""
+    if depth > _MAX_PPTX_GROUP_DEPTH:
+        return []
     blocks: list[str] = []
     if isinstance(shape, GroupShape):
         for child in shape.shapes:
-            blocks.extend(_collect_pptx_shape_blocks(child))
+            blocks.extend(_collect_pptx_shape_blocks(child, depth=depth + 1))
         return blocks
 
     if getattr(shape, "has_text_frame", False) and shape.text_frame is not None:
@@ -386,9 +459,17 @@ def _extract_pptx_documents(
     data: bytes,
 ) -> list[LangChainDocument]:
     """Extract per-slide text, tables, and speaker notes from a PPTX presentation."""
+    _validate_zip_archive(data, "PPTX")
     try:
         presentation = pptx.Presentation(io.BytesIO(data))
-    except (PptxPackageNotFoundError, zipfile.BadZipFile, KeyError, ValueError) as exc:
+    except (
+        PptxPackageNotFoundError,
+        zipfile.BadZipFile,
+        ET.ParseError,
+        KeyError,
+        OSError,
+        ValueError,
+    ) as exc:
         raise InvalidDocumentError(
             "Could not parse the uploaded PPTX file. Verify it is an unencrypted .pptx deck."
         ) from exc
@@ -428,17 +509,25 @@ def _extract_xlsx_documents(
     data: bytes,
 ) -> list[LangChainDocument]:
     """Extract non-empty worksheets as Markdown tables from an XLSX workbook."""
+    _validate_zip_archive(data, "XLSX")
     try:
         workbook = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-    except (InvalidFileException, zipfile.BadZipFile, KeyError, OSError, ValueError) as exc:
+    except (
+        InvalidFileException,
+        zipfile.BadZipFile,
+        ET.ParseError,
+        KeyError,
+        OSError,
+        ValueError,
+    ) as exc:
         raise InvalidDocumentError(
             "Could not parse the uploaded XLSX file. Verify it is an unencrypted workbook."
         ) from exc
 
     documents: list[LangChainDocument] = []
     try:
-        for sheet in workbook.worksheets:
-            rows = list(sheet.iter_rows(values_only=True))
+        for sheet in islice(workbook.worksheets, _MAX_XLSX_SHEETS):
+            rows = list(islice(sheet.iter_rows(values_only=True), _MAX_XLSX_ROWS_PER_SHEET))
             table_md = _format_markdown_table(rows)
             if table_md:
                 documents.append(
@@ -840,10 +929,14 @@ async def ingest_file(
         "filename": safe_name,
         "file_type": extension,
     }
+    normalized_content_type = _CANONICAL_CONTENT_TYPES.get(
+        extension,
+        (content_type or "application/octet-stream").strip(),
+    )
     document = Document(
         workspace_id=workspace_id,
         filename=safe_name,
-        content_type=(content_type or "application/octet-stream").strip(),
+        content_type=normalized_content_type,
         file_size_bytes=len(data),
         status=DocumentStatus.PROCESSING.value,
         source_metadata=doc_metadata,
@@ -911,22 +1004,17 @@ async def list_documents(
     *,
     limit: int = 50,
     offset: int = 0,
-    workspace_id: str | None = None,
+    workspace_id: str,
     include_ids: Sequence[uuid.UUID] | None = None,
 ) -> tuple[list[Document], int]:
-    """Return uploaded documents ordered newest-first along with total count."""
-    count_stmt = select(func.count(Document.id))
-    docs_stmt = select(Document)
-    if workspace_id is not None:
-        if include_ids:
-            scope_filter = or_(
-                Document.workspace_id == workspace_id,
-                Document.workspace_id.is_(None) & Document.id.in_(include_ids),
-            )
-        else:
-            scope_filter = Document.workspace_id == workspace_id
-        count_stmt = count_stmt.where(scope_filter)
-        docs_stmt = docs_stmt.where(scope_filter)
+    """Return uploaded documents for a workspace ordered newest-first along with total count."""
+    if not workspace_id or not workspace_id.strip():
+        raise ValueError("workspace_id is required.")
+    scope_filter = Document.workspace_id == workspace_id
+    if include_ids:
+        scope_filter = scope_filter & Document.id.in_(include_ids)
+    count_stmt = select(func.count(Document.id)).where(scope_filter)
+    docs_stmt = select(Document).where(scope_filter)
 
     total_result = await db.execute(count_stmt)
     total = int(total_result.scalar_one())
@@ -941,17 +1029,13 @@ async def delete_document(
     db: AsyncSession,
     document_id: uuid.UUID,
     *,
-    workspace_id: str | None = None,
+    workspace_id: str,
 ) -> bool:
     """Delete a single uploaded document and its vector chunks. Returns True if found."""
+    if not workspace_id or not workspace_id.strip():
+        raise ValueError("workspace_id is required.")
     doc = await db.get(Document, document_id)
-    if doc is None:
-        return False
-    if (
-        workspace_id is not None
-        and doc.workspace_id is not None
-        and doc.workspace_id != workspace_id
-    ):
+    if doc is None or doc.workspace_id != workspace_id:
         return False
 
     await db.execute(delete(DocumentChunk).where(DocumentChunk.document_id == document_id))
@@ -964,24 +1048,19 @@ async def delete_document(
 async def clear_documents(
     db: AsyncSession,
     *,
-    workspace_id: str | None = None,
+    workspace_id: str,
 ) -> int:
-    """Delete uploaded documents (scoped by workspace_id if provided), returning count."""
-    if workspace_id is not None:
-        doc_ids_result = await db.execute(
-            select(Document.id).where(Document.workspace_id == workspace_id)
-        )
-        doc_ids = list(doc_ids_result.scalars().all())
-        total = len(doc_ids)
-        if total > 0:
-            await db.execute(delete(DocumentChunk).where(DocumentChunk.document_id.in_(doc_ids)))
-            await db.execute(delete(Document).where(Document.id.in_(doc_ids)))
-    else:
-        total_result = await db.execute(select(func.count(Document.id)))
-        total = int(total_result.scalar_one())
-        if total > 0:
-            await db.execute(delete(DocumentChunk))
-            await db.execute(delete(Document))
+    """Delete uploaded documents for the given workspace, returning count."""
+    if not workspace_id or not workspace_id.strip():
+        raise ValueError("workspace_id is required.")
+    doc_ids_result = await db.execute(
+        select(Document.id).where(Document.workspace_id == workspace_id)
+    )
+    doc_ids = list(doc_ids_result.scalars().all())
+    total = len(doc_ids)
+    if total > 0:
+        await db.execute(delete(DocumentChunk).where(DocumentChunk.document_id.in_(doc_ids)))
+        await db.execute(delete(Document).where(Document.id.in_(doc_ids)))
     await db.commit()
     logger.info("Cleared uploaded documents (%d removed)", total)
     return total

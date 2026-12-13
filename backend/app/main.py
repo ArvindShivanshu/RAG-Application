@@ -72,14 +72,19 @@ async def root_health_check() -> JSONResponse:
     payload: dict[str, Any] = {
         "status": "ok" if is_healthy else "degraded",
         "service": settings.app_name,
-        "environment": settings.environment,
         "database": "connected" if db_health.connected else "unavailable",
         "pgvector_enabled": db_health.pgvector_enabled,
-        "pgvector_version": db_health.pgvector_version,
-        "llm_provider": settings.llm_provider,
-        "ai_configured": settings.ai_configured,
-        "gemini_configured": settings.gemini_configured,
-        "openai_configured": settings.openai_configured,
     }
+    if settings.environment != "production":
+        payload.update(
+            {
+                "environment": settings.environment,
+                "pgvector_version": db_health.pgvector_version,
+                "llm_provider": settings.llm_provider,
+                "ai_configured": settings.ai_configured,
+                "gemini_configured": settings.gemini_configured,
+                "openai_configured": settings.openai_configured,
+            }
+        )
     status_code = status.HTTP_200_OK if is_healthy else status.HTTP_503_SERVICE_UNAVAILABLE
     return JSONResponse(status_code=status_code, content=payload)

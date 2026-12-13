@@ -13,7 +13,7 @@ from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 
 from app.config import settings
 
-_KEY_PATTERN = re.compile(r"(sk-|AIza|AQ\.)[A-Za-z0-9_-]+")
+_KEY_PATTERN = re.compile(r"(sk-|gsk_|AIza|AQ\.)[A-Za-z0-9_-]+")
 _TRANSIENT_STATUS_CODES = frozenset({404, 429, 503, 504})
 _FIXED_SAMPLING_GEMINI_MODELS = frozenset(
     {

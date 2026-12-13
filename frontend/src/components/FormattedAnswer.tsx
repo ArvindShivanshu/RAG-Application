@@ -216,6 +216,9 @@ function renderKatexHtml(expr: string, displayMode: boolean): string {
     displayMode,
     throwOnError: false,
     strict: "ignore",
+    trust: false,
+    maxSize: 10,
+    maxExpand: 100,
   });
 }
 

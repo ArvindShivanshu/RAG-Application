@@ -59,7 +59,7 @@ export async function fetchDocuments(includeIds: string[] = []): Promise<Documen
 
 export async function deleteDocument(documentId: string): Promise<{ deleted_count: number }> {
   const { data } = await apiClient.delete<{ deleted_count: number }>(
-    `/ingest/documents/${documentId}`
+    `/ingest/documents/${encodeURIComponent(documentId)}`
   );
   return data;
 }

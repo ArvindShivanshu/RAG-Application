@@ -164,11 +164,13 @@ async def test_answer_question_builds_strict_prompt_with_history_and_citations()
     assert "tailored to the user's question" in sent[0].content
     assert "cannot share credentials" in sent[0].content
     assert "Would you like to know " in sent[0].content
-    assert "pgvector.md" in sent[0].content
+    assert "pgvector.md" not in sent[0].content
     assert isinstance(sent[1], HumanMessage) and sent[1].content == "Hi"
     assert isinstance(sent[2], AIMessage) and sent[2].content == "Hello!"
     assert isinstance(sent[3], HumanMessage)
-    assert sent[3].content == "Which indexes does pgvector support?"
+    assert "<retrieved_documents>" in sent[3].content
+    assert "pgvector.md" in sent[3].content
+    assert "Which indexes does pgvector support?" in sent[3].content
 
     assert result.answer == "pgvector supports HNSW and IVFFlat indexes [pgvector.md]."
     assert len(result.sources) == 1
@@ -256,10 +258,12 @@ def test_rag_query_endpoint_and_validation(monkeypatch: pytest.MonkeyPatch) -> N
         question: str,
         chat_history: Any = (),
         document_ids: Any = None,
+        workspace_id: str | None = None,
     ) -> RagQueryResponse:
         assert question == "What serves the API?"
         assert len(chat_history) == 1
         assert chat_history[0].role == "user"
+        assert workspace_id == "ws-test-01"
         return expected
 
     monkeypatch.setattr(main, "init_db", fake_init_db)
@@ -267,10 +271,15 @@ def test_rag_query_endpoint_and_validation(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(rag_router, "answer_question", fake_answer_question)
     main.app.dependency_overrides[get_db] = fake_get_db
 
+    headers = {"X-Workspace-Id": "ws-test-01"}
     try:
         with TestClient(main.app) as client:
+            no_ws = client.post("/api/rag/query", json={"question": "What serves the API?"})
+            assert no_ws.status_code == 400
+
             ok_resp = client.post(
                 "/api/rag/query",
+                headers=headers,
                 json={
                     "question": "  What serves the API?  ",
                     "chat_history": [{"role": "user", "content": "Tell me about the stack"}],
@@ -298,7 +307,11 @@ def test_rag_query_endpoint_and_validation(monkeypatch: pytest.MonkeyPatch) -> N
                 raise RagConfigurationError("OPENAI_API_KEY is not configured.")
 
             monkeypatch.setattr(rag_router, "answer_question", fake_missing_key)
-            unconfigured = client.post("/api/rag/query", json={"question": "Hello?"})
+            unconfigured = client.post(
+                "/api/rag/query",
+                headers=headers,
+                json={"question": "Hello?"},
+            )
             assert unconfigured.status_code == 503
     finally:
         main.app.dependency_overrides.clear()
@@ -374,7 +387,9 @@ def test_rag_stream_endpoint_returns_sse(monkeypatch: pytest.MonkeyPatch) -> Non
         question: str,
         chat_history: Any = (),
         document_ids: Any = None,
+        workspace_id: str | None = None,
     ) -> Any:
+        assert workspace_id == "ws-test-01"
         yield {"event": "status", "data": {"stage": "searching"}}
         yield {"event": "token", "data": {"delta": "Hello "}}
         yield {"event": "token", "data": {"delta": "world"}}
@@ -387,7 +402,11 @@ def test_rag_stream_endpoint_returns_sse(monkeypatch: pytest.MonkeyPatch) -> Non
 
     try:
         with TestClient(main.app) as client:
-            resp = client.post("/api/rag/stream", json={"question": "Hi?"})
+            resp = client.post(
+                "/api/rag/stream",
+                headers={"X-Workspace-Id": "ws-test-01"},
+                json={"question": "Hi?"},
+            )
             assert resp.status_code == 200
             assert "text/event-stream" in resp.headers["content-type"]
             assert "event: token" in resp.text

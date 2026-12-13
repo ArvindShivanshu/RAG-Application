@@ -274,9 +274,11 @@ def test_ingestion_endpoints_upload_and_list(monkeypatch: pytest.MonkeyPatch) ->
         filename: str | None,
         content_type: str | None,
         data: bytes,
+        workspace_id: str | None = None,
     ) -> Document:
         assert filename == "architecture.md"
         assert data == b"# Arch\n\nFastAPI + pgvector"
+        assert workspace_id == "ws-test-01"
         return stored_doc
 
     async def fake_list_documents(
@@ -284,7 +286,10 @@ def test_ingestion_endpoints_upload_and_list(monkeypatch: pytest.MonkeyPatch) ->
         *,
         limit: int = 50,
         offset: int = 0,
+        workspace_id: str | None = None,
+        include_ids: Any = None,
     ) -> tuple[list[Document], int]:
+        assert workspace_id == "ws-test-01"
         return [stored_doc], 1
 
     monkeypatch.setattr(main, "init_db", fake_init_db)
@@ -293,10 +298,17 @@ def test_ingestion_endpoints_upload_and_list(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(ingestion_router, "list_documents", fake_list_documents)
     main.app.dependency_overrides[get_db] = fake_get_db
 
+    headers = {"X-Workspace-Id": "ws-test-01"}
     try:
         with TestClient(main.app) as client:
+            no_ws_resp = client.get("/api/ingest/documents")
+            assert no_ws_resp.status_code == 400
+            no_ws_clear = client.delete("/api/ingest/documents")
+            assert no_ws_clear.status_code == 400
+
             upload_resp = client.post(
                 "/api/ingest/upload",
+                headers=headers,
                 files={
                     "file": ("architecture.md", b"# Arch\n\nFastAPI + pgvector", "text/markdown")
                 },
@@ -308,34 +320,46 @@ def test_ingestion_endpoints_upload_and_list(monkeypatch: pytest.MonkeyPatch) ->
 
             bad_resp = client.post(
                 "/api/ingest/upload",
+                headers=headers,
                 files={"file": ("malware.exe", b"binary", "application/octet-stream")},
             )
             assert bad_resp.status_code == 400
 
-            list_resp = client.get("/api/ingest/documents")
+            list_resp = client.get("/api/ingest/documents", headers=headers)
             assert list_resp.status_code == 200
             body = list_resp.json()
             assert body["total"] == 1
             assert len(body["documents"]) == 1
             assert body["documents"][0]["id"] == str(doc_id)
 
-            async def fake_delete_document(db: Any, target_id: uuid.UUID) -> bool:
+            async def fake_delete_document(
+                db: Any,
+                target_id: uuid.UUID,
+                *,
+                workspace_id: str | None = None,
+            ) -> bool:
+                assert workspace_id == "ws-test-01"
                 return target_id == doc_id
 
-            async def fake_clear_documents(db: Any) -> int:
+            async def fake_clear_documents(
+                db: Any,
+                *,
+                workspace_id: str | None = None,
+            ) -> int:
+                assert workspace_id == "ws-test-01"
                 return 1
 
             monkeypatch.setattr(ingestion_router, "delete_document", fake_delete_document)
             monkeypatch.setattr(ingestion_router, "clear_documents", fake_clear_documents)
 
-            del_one = client.delete(f"/api/ingest/documents/{doc_id}")
+            del_one = client.delete(f"/api/ingest/documents/{doc_id}", headers=headers)
             assert del_one.status_code == 200
             assert del_one.json() == {"deleted_count": 1}
 
-            missing = client.delete(f"/api/ingest/documents/{uuid.uuid4()}")
+            missing = client.delete(f"/api/ingest/documents/{uuid.uuid4()}", headers=headers)
             assert missing.status_code == 404
 
-            cleared = client.delete("/api/ingest/documents")
+            cleared = client.delete("/api/ingest/documents", headers=headers)
             assert cleared.status_code == 200
             assert cleared.json() == {"deleted_count": 1}
     finally:
@@ -601,3 +625,11 @@ async def test_delete_document_blocks_cross_workspace_deletion() -> None:
     assert db.deleted is False
     assert await delete_document(db, doc_id, workspace_id="device-a") is True  # type: ignore[arg-type]
     assert db.deleted is True
+
+
+def test_extract_documents_rejects_invalid_magic_bytes() -> None:
+    with pytest.raises(InvalidDocumentError, match="Invalid PDF file header"):
+        extract_documents("fake.pdf", ".pdf", b"not actually a pdf")
+
+    with pytest.raises(InvalidDocumentError, match="Invalid DOCX file header"):
+        extract_documents("fake.docx", ".docx", b"not actually a zip")

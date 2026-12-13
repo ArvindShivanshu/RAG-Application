@@ -12,7 +12,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -58,10 +58,24 @@ def _humanize_bot_title(doc_names: list[str]) -> str:
     return base_title
 
 
+_WORKSPACE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+
+
+def _require_workspace_id(x_workspace_id: str | None) -> str:
+    """Validate and return a non-empty workspace identifier."""
+    cleaned = x_workspace_id.strip() if x_workspace_id else ""
+    if not cleaned or not _WORKSPACE_ID_RE.fullmatch(cleaned):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Valid X-Workspace-Id header is required.",
+        )
+    return cleaned
+
+
 async def _resolve_query_scope(
     db: AsyncSession,
     payload: RagQueryRequest,
-    workspace_id: str | None,
+    x_workspace_id: str | None,
 ) -> tuple[list[uuid.UUID] | None, str | None]:
     """Resolve document_ids and workspace filter, honoring verified personalized bot links."""
     if payload.bot_id and payload.bot_id.strip():
@@ -72,7 +86,7 @@ async def _resolve_query_scope(
                 detail="Personalized chatbot not found or expired.",
             )
         return [uuid.UUID(doc_id) for doc_id in bot.document_ids], None
-    return payload.document_ids, workspace_id
+    return payload.document_ids, _require_workspace_id(x_workspace_id)
 
 
 @router.post(
@@ -87,9 +101,8 @@ async def query_rag(
 ) -> RagQueryResponse:
     """Embed the question, retrieve top-4 pgvector chunks, and generate a cited answer."""
     try:
-        workspace_id = x_workspace_id.strip() if x_workspace_id and x_workspace_id.strip() else None
         effective_doc_ids, effective_workspace_id = await _resolve_query_scope(
-            db, payload, workspace_id
+            db, payload, x_workspace_id
         )
         extra_kwargs: dict[str, Any] = {}
         if payload.images:
@@ -118,9 +131,8 @@ async def stream_rag(
 ) -> StreamingResponse:
     """Stream status updates, retrieved chunks, LLM answer tokens, and cited sources."""
 
-    workspace_id = x_workspace_id.strip() if x_workspace_id and x_workspace_id.strip() else None
     effective_doc_ids, effective_workspace_id = await _resolve_query_scope(
-        db, payload, workspace_id
+        db, payload, x_workspace_id
     )
     extra_kwargs: dict[str, Any] = {}
     if payload.images:
@@ -221,15 +233,12 @@ async def create_personalized_bot(
     x_workspace_id: Annotated[str | None, Header(alias="X-Workspace-Id", max_length=64)] = None,
 ) -> PersonalizedBotResponse:
     """Persist a shareable personalized chatbot configuration for the uploaded documents."""
-    workspace_id = x_workspace_id.strip() if x_workspace_id and x_workspace_id.strip() else None
+    workspace_id = _require_workspace_id(x_workspace_id)
     stmt = select(Document).where(
         Document.id.in_(payload.document_ids),
         Document.status == DocumentStatus.INDEXED.value,
+        Document.workspace_id == workspace_id,
     )
-    if workspace_id is not None:
-        stmt = stmt.where(
-            or_(Document.workspace_id == workspace_id, Document.workspace_id.is_(None))
-        )
     result = await db.execute(stmt)
     docs_by_id = {doc.id: doc for doc in result.scalars().all()}
     ordered_docs = [docs_by_id[doc_id] for doc_id in payload.document_ids if doc_id in docs_by_id]
