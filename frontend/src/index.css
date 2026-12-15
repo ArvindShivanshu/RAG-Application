@@ -26,6 +26,7 @@
 }
 
 :root {
+  color-scheme: light;
   --rb-radius: 10px;
   --rb-r-xs: max(0px, calc(var(--rb-radius) - 6px));
   --rb-r-sm: max(0px, calc(var(--rb-radius) - 4px));
@@ -42,6 +43,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --rb-bg: #09090b;
   --rb-surface: #111113;
   --rb-border: rgba(255, 255, 255, 0.08);

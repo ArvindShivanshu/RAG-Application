@@ -593,7 +593,7 @@ export function DocumentSidebar({
               onResizeWidth(clampWidth(sidebarWidth - 16));
             }
           }}
-          className={`hidden md:block absolute -right-1 inset-y-0 z-20 w-2 cursor-col-resize select-none transition-colors ${isResizing
+          className={`hidden md:block absolute -right-1 inset-y-0 z-20 w-2 cursor-col-resize select-none transition-colors focus-visible:outline-none focus-visible:bg-zinc-400/70 dark:focus-visible:bg-white/30 ${isResizing
             ? "bg-zinc-400/50 dark:bg-white/25"
             : "hover:bg-zinc-300/60 dark:hover:bg-white/15"
             }`}

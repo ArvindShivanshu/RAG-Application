@@ -311,7 +311,7 @@ export function CreateBotPage({
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-zinc-200 bg-white px-4 sm:px-6 dark:border-white/[0.08] dark:bg-[#09090b]">
-          <div className="flex min-w-0 items-center gap-4">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-4">
             <button
               type="button"
               onClick={onBack}
@@ -321,7 +321,7 @@ export function CreateBotPage({
               Simplora
             </button>
 
-            <nav aria-label="Primary navigation" className="flex shrink-0 items-center gap-4">
+            <nav aria-label="Primary navigation" className="flex shrink-0 items-center gap-3 sm:gap-4">
               <button
                 type="button"
                 onClick={onBack}
@@ -643,7 +643,7 @@ export function CreateBotPage({
                       disabled={isCreating}
                       onChange={(e) => setCustomTitle(e.target.value)}
                       placeholder="Chatbot title (optional)"
-                      className="h-10 flex-1 rounded-[var(--rb-r-md)] border border-zinc-200 bg-transparent px-3 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none dark:border-white/[0.1] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-white/[0.25]"
+                      className="h-10 flex-1 rounded-[var(--rb-r-md)] border border-zinc-200 bg-transparent px-3 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 dark:border-white/[0.1] dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-white/[0.25] dark:focus:ring-white/15"
                     />
 
                     <button

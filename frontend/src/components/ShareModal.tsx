@@ -118,7 +118,7 @@ export function ShareModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`flex w-full flex-col rounded-[var(--rb-r-2xl)] border border-zinc-200 bg-white shadow-2xl transition-all duration-200 dark:border-white/[0.12] dark:bg-[#16161a] ${expanded ? "max-w-2xl" : "max-w-lg"
+        className={`flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden rounded-[var(--rb-r-2xl)] border border-zinc-200 bg-white shadow-2xl transition-all duration-200 dark:border-white/[0.12] dark:bg-[#16161a] ${expanded ? "max-w-2xl" : "max-w-lg"
           }`}
       >
         {/* Header */}
@@ -227,7 +227,7 @@ export function ShareModal({
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
             <QuickShareButtons
               title={chatTitle || "Shared RAG Chat"}
               onGetUrl={ensureShareUrl}
