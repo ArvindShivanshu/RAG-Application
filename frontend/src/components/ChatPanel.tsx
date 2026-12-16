@@ -11,7 +11,6 @@ import {
   Moon,
   PanelLeft,
   Plus,
-  Search,
   Share2,
   Square,
   SquarePen,
@@ -227,8 +226,16 @@ export function ChatPanel({
     messageId: string | null;
   }>({ open: false, messageId: null });
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const docInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
+  }, [input]);
 
   useEffect(() => {
     const el = scrollContainerRef.current;
@@ -324,7 +331,7 @@ export function ChatPanel({
     <StarBorder className={`w-full ${compactMargin ? "" : "mx-auto max-w-3xl"}`}>
       <form
         onSubmit={handleSubmit}
-        className="w-full rounded-[calc(var(--rb-r-xl)-1.5px)] bg-white px-3.5 py-2.5 shadow-xs transition-colors dark:bg-[#111113] dark:shadow-none"
+        className="w-full rounded-[calc(var(--rb-r-xl)-1.5px)] bg-white px-3.5 py-2.5 shadow-xs transition-all focus-within:ring-1 focus-within:ring-zinc-300 dark:bg-[#111113] dark:shadow-none dark:focus-within:ring-white/[0.14]"
       >
         {pendingImages.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2">
@@ -356,6 +363,7 @@ export function ChatPanel({
 
         <div className="flex items-start gap-2">
           <textarea
+            ref={textareaRef}
             rows={1}
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -402,8 +410,11 @@ export function ChatPanel({
               <ImagePlus className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Image</span>
             </button>
-            <span className="inline-flex items-center gap-1.5 text-[11px] text-zinc-500">
-              <Search className="h-3 w-3" />
+            <span className="inline-flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+              <span
+                aria-hidden="true"
+                className={`h-1.5 w-1.5 rounded-full ${indexedDocCount > 0 ? "bg-emerald-500" : "bg-zinc-300 dark:bg-zinc-600"}`}
+              />
               {indexedDocCount} source{indexedDocCount === 1 ? "" : "s"} active
             </span>
           </div>
@@ -567,7 +578,7 @@ export function ChatPanel({
               <h3 className="text-lg font-medium tracking-tight text-zinc-950 sm:text-xl dark:text-zinc-100">
                 <BlurText text="Ask your Simplora Knowledge Base" />
               </h3>
-              <p className="mt-1.5 max-w-md text-xs leading-relaxed text-zinc-500">
+              <p className="mt-1.5 max-w-md text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
                 {indexedDocCount > 0
                   ? "Ask a question directly below, or start with a quick prompt."
                   : "Upload a PDF, Word, PowerPoint, Excel, CSV, TXT, or Markdown file to begin."}
@@ -625,7 +636,7 @@ export function ChatPanel({
                       key={chip.label}
                       onClick={() => void onSendQuestion(chip.prompt)}
                       disabled={isQuerying}
-                      className="inline-flex items-center gap-1.5 rounded-[var(--rb-r-md)] border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-700 transition hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950 disabled:opacity-50 dark:border-white/[0.08] dark:bg-[#111113] dark:text-zinc-300 dark:hover:border-white/20 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+                      className="inline-flex items-center gap-1.5 rounded-[var(--rb-r-md)] border border-zinc-200 bg-white px-3 py-1.5 text-xs text-zinc-700 shadow-2xs transition hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-950 hover:shadow-xs disabled:opacity-50 dark:border-white/[0.08] dark:bg-[#111113] dark:text-zinc-300 dark:hover:border-white/20 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
                     >
                       <FileText className="h-3 w-3 text-zinc-400 dark:text-zinc-500" />
                       <span>{chip.label}</span>

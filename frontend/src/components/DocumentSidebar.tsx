@@ -531,7 +531,7 @@ export function DocumentSidebar({
                     <div
                       key={chat.id}
                       className={`group flex items-center justify-between gap-1.5 rounded-[var(--rb-r-md)] border px-2.5 py-1.5 transition ${isActive
-                        ? "border-zinc-300 bg-white text-zinc-950 dark:border-white/[0.14] dark:bg-white/[0.07] dark:text-white"
+                        ? "border-zinc-300 bg-white text-zinc-950 shadow-2xs dark:border-white/[0.14] dark:bg-white/[0.07] dark:text-white dark:shadow-none"
                         : "border-transparent text-zinc-600 hover:border-zinc-200 hover:bg-white/80 hover:text-zinc-950 dark:text-zinc-400 dark:hover:border-white/[0.06] dark:hover:bg-white/[0.03] dark:hover:text-zinc-200"
                         }`}
                     >
