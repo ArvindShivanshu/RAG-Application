@@ -182,12 +182,28 @@ function loadStoredChatState(): {
         if (validChats.length > 0) {
           const urlChatId = new URLSearchParams(window.location.search).get("chat")?.trim();
           const urlChatExists = urlChatId && validChats.some((c) => c.id === urlChatId);
-          const storedActive = window.localStorage.getItem(ACTIVE_CHAT_STORAGE_KEY);
-          const activeExists = storedActive && validChats.some((c) => c.id === storedActive);
+          if (urlChatExists) {
+            return {
+              hadStoredKey: true,
+              chats: validChats,
+              activeChatId: urlChatId,
+            };
+          }
+          const existingEmpty = validChats.find(
+            (c) => c.messages.length === 0 && c.documentIds.length === 0 && !c.botId
+          );
+          if (existingEmpty) {
+            return {
+              hadStoredKey: true,
+              chats: validChats,
+              activeChatId: existingEmpty.id,
+            };
+          }
+          const fresh = createEmptyChat();
           return {
             hadStoredKey: true,
-            chats: validChats,
-            activeChatId: urlChatExists ? urlChatId : activeExists ? storedActive : validChats[0].id,
+            chats: [fresh, ...validChats],
+            activeChatId: fresh.id,
           };
         }
       }
