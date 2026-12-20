@@ -231,6 +231,21 @@ export function DocumentSidebar({
     });
   };
 
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        if (!desktopOpen && window.innerWidth >= 768) {
+          onToggleDesktop();
+        }
+        setIsSearchOpen(true);
+        window.requestAnimationFrame(() => searchInputRef.current?.focus());
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [desktopOpen, onToggleDesktop]);
+
   const handleToggleSidebar = () => {
     if (window.matchMedia("(min-width: 768px)").matches) {
       onToggleDesktop();
@@ -265,7 +280,7 @@ export function DocumentSidebar({
             <button
               type="button"
               onClick={handleToggleSearch}
-              title="Search chats and sources"
+              title="Search chats and sources (⌘K)"
               aria-label="Search chats and sources"
               aria-expanded={isSearchOpen}
               className={`inline-flex h-8 w-8 items-center justify-center rounded-[var(--rb-r-sm)] transition ${isSearchOpen
@@ -414,87 +429,87 @@ export function DocumentSidebar({
             </div>
 
             <div className="min-h-[104px] flex-1 space-y-1.5 overflow-y-auto px-3 pb-3">
-          {uploadingFiles.map((name, idx) => (
-            <div
-              key={`uploading-${name}-${idx}`}
-              className="rounded-[var(--rb-r-md)] border border-zinc-200 bg-white px-3 py-2.5 dark:border-white/[0.08] dark:bg-white/[0.03]"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2">
-                  <FileTypeIcon filename={name} />
-                  <span className="truncate text-xs font-medium text-zinc-900 dark:text-zinc-200">{name}</span>
-                </div>
-                <StatusBadge status="processing" />
-              </div>
-              <p className="mt-1 text-[11px] text-zinc-500">Reading document…</p>
-            </div>
-          ))}
-
-          {documents.length === 0 && uploadingFiles.length === 0 ? (
-            <div className="rounded-[var(--rb-r-md)] border border-dashed border-zinc-200 bg-white/60 px-3 py-5 text-center dark:border-white/[0.08] dark:bg-transparent">
-              <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">No sources in this chat</p>
-              <p className="mt-1 text-[11px] text-zinc-500">
-                Upload PDF, Word, PowerPoint, Excel, CSV, TXT, or Markdown files above.
-              </p>
-            </div>
-          ) : filteredDocuments.length === 0 && uploadingFiles.length === 0 ? (
-            <div className="rounded-[var(--rb-r-md)] border border-dashed border-zinc-200 bg-white/60 px-3 py-4 text-center dark:border-white/[0.08] dark:bg-transparent">
-              <p className="text-xs text-zinc-500">No matching sources</p>
-            </div>
-          ) : (
-            filteredDocuments.map((doc) => {
-              const isDeleting = deletingDocId === doc.id;
-              return (
+              {uploadingFiles.map((name, idx) => (
                 <div
-                  key={doc.id}
-                  className="group rounded-[var(--rb-r-md)] border border-zinc-200 bg-white px-3 py-2.5 transition hover:border-zinc-300 hover:bg-zinc-50/70 dark:border-white/[0.06] dark:bg-white/[0.02] dark:hover:border-white/[0.12] dark:hover:bg-white/[0.04]"
+                  key={`uploading-${name}-${idx}`}
+                  className="rounded-[var(--rb-r-md)] border border-zinc-200 bg-white px-3 py-2.5 dark:border-white/[0.08] dark:bg-white/[0.03]"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
-                      <FileTypeIcon filename={doc.filename} />
-                      <span
-                        title={doc.filename}
-                        className="truncate text-xs font-medium text-zinc-900 dark:text-zinc-200"
-                      >
-                        {doc.filename}
-                      </span>
+                      <FileTypeIcon filename={name} />
+                      <span className="truncate text-xs font-medium text-zinc-900 dark:text-zinc-200">{name}</span>
                     </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <StatusBadge status={doc.status} />
-                      <button
-                        type="button"
-                        onClick={() => void onDeleteDocument(doc.id)}
-                        disabled={isDeleting || clearingDocs}
-                        title={`Remove ${doc.filename}`}
-                        aria-label={`Remove ${doc.filename}`}
-                        className="rounded-[var(--rb-r-xs)] p-1 text-zinc-400 transition hover:bg-zinc-100 hover:text-rose-600 disabled:opacity-50 dark:text-zinc-500 dark:hover:bg-white/[0.08] dark:hover:text-rose-300"
-                      >
-                        {isDeleting ? (
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                        ) : (
-                          <Trash2 className="h-3 w-3" />
-                        )}
-                      </button>
-                    </div>
+                    <StatusBadge status="processing" />
                   </div>
-
-                  <div className="mt-1.5 flex items-center justify-between text-[11px] text-zinc-500">
-                    <span>
-                      {formatBytes(doc.file_size_bytes)} • {doc.chunk_count} section
-                      {doc.chunk_count === 1 ? "" : "s"}
-                    </span>
-                    <span>{formatTimestamp(doc.uploaded_at)}</span>
-                  </div>
-
-                  {doc.status === "failed" && doc.error_message && (
-                    <p className="mt-1 truncate text-[11px] text-rose-600 dark:text-rose-300" title={doc.error_message}>
-                      {doc.error_message}
-                    </p>
-                  )}
+                  <p className="mt-1 text-[11px] text-zinc-500">Reading document…</p>
                 </div>
-              );
-            })
-          )}
+              ))}
+
+              {documents.length === 0 && uploadingFiles.length === 0 ? (
+                <div className="rounded-[var(--rb-r-md)] border border-dashed border-zinc-200 bg-white/60 px-3 py-5 text-center dark:border-white/[0.08] dark:bg-transparent">
+                  <p className="text-xs font-medium text-zinc-700 dark:text-zinc-300">No sources in this chat</p>
+                  <p className="mt-1 text-[11px] text-zinc-500">
+                    Upload PDF, Word, PowerPoint, Excel, CSV, TXT, or Markdown files above.
+                  </p>
+                </div>
+              ) : filteredDocuments.length === 0 && uploadingFiles.length === 0 ? (
+                <div className="rounded-[var(--rb-r-md)] border border-dashed border-zinc-200 bg-white/60 px-3 py-4 text-center dark:border-white/[0.08] dark:bg-transparent">
+                  <p className="text-xs text-zinc-500">No matching sources</p>
+                </div>
+              ) : (
+                filteredDocuments.map((doc) => {
+                  const isDeleting = deletingDocId === doc.id;
+                  return (
+                    <div
+                      key={doc.id}
+                      className="group rounded-[var(--rb-r-md)] border border-zinc-200 bg-white px-3 py-2.5 transition hover:border-zinc-300 hover:bg-zinc-50/70 dark:border-white/[0.06] dark:bg-white/[0.02] dark:hover:border-white/[0.12] dark:hover:bg-white/[0.04]"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <FileTypeIcon filename={doc.filename} />
+                          <span
+                            title={doc.filename}
+                            className="truncate text-xs font-medium text-zinc-900 dark:text-zinc-200"
+                          >
+                            {doc.filename}
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <StatusBadge status={doc.status} />
+                          <button
+                            type="button"
+                            onClick={() => void onDeleteDocument(doc.id)}
+                            disabled={isDeleting || clearingDocs}
+                            title={`Remove ${doc.filename}`}
+                            aria-label={`Remove ${doc.filename}`}
+                            className="rounded-[var(--rb-r-xs)] p-1 text-zinc-400 transition hover:bg-zinc-100 hover:text-rose-600 disabled:opacity-50 dark:text-zinc-500 dark:hover:bg-white/[0.08] dark:hover:text-rose-300"
+                          >
+                            {isDeleting ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3 w-3" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="mt-1.5 flex items-center justify-between text-[11px] text-zinc-500">
+                        <span>
+                          {formatBytes(doc.file_size_bytes)} • {doc.chunk_count} section
+                          {doc.chunk_count === 1 ? "" : "s"}
+                        </span>
+                        <span>{formatTimestamp(doc.uploaded_at)}</span>
+                      </div>
+
+                      {doc.status === "failed" && doc.error_message && (
+                        <p className="mt-1 truncate text-[11px] text-rose-600 dark:text-rose-300" title={doc.error_message}>
+                          {doc.error_message}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })
+              )}
             </div>
           </>
         )}
@@ -531,7 +546,7 @@ export function DocumentSidebar({
                     <div
                       key={chat.id}
                       className={`group flex items-center justify-between gap-1.5 rounded-[var(--rb-r-md)] border px-2.5 py-1.5 transition ${isActive
-                        ? "border-zinc-300 bg-white text-zinc-950 dark:border-white/[0.14] dark:bg-white/[0.07] dark:text-white"
+                        ? "border-zinc-300 bg-white text-zinc-950 shadow-2xs dark:border-white/[0.14] dark:bg-white/[0.07] dark:text-white dark:shadow-none"
                         : "border-transparent text-zinc-600 hover:border-zinc-200 hover:bg-white/80 hover:text-zinc-950 dark:text-zinc-400 dark:hover:border-white/[0.06] dark:hover:bg-white/[0.03] dark:hover:text-zinc-200"
                         }`}
                     >
@@ -593,7 +608,7 @@ export function DocumentSidebar({
               onResizeWidth(clampWidth(sidebarWidth - 16));
             }
           }}
-          className={`hidden md:block absolute -right-1 inset-y-0 z-20 w-2 cursor-col-resize select-none transition-colors ${isResizing
+          className={`hidden md:block absolute -right-1 inset-y-0 z-20 w-2 cursor-col-resize select-none transition-colors focus-visible:outline-none focus-visible:bg-zinc-400/70 dark:focus-visible:bg-white/30 ${isResizing
             ? "bg-zinc-400/50 dark:bg-white/25"
             : "hover:bg-zinc-300/60 dark:hover:bg-white/15"
             }`}
