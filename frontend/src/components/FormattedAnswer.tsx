@@ -458,10 +458,48 @@ function inferWidgetKindFromJson(data: Record<string, unknown>): WidgetFenceKind
   if (Array.isArray(data.phases)) {
     return "timeline";
   }
+  if (Array.isArray(data.columns) && Array.isArray(data.rows)) {
+    return "comparison";
+  }
+  if (Array.isArray(data.pros) || Array.isArray(data.cons)) {
+    return "proscons";
+  }
+  if (Array.isArray(data.tabs)) {
+    return "tabs";
+  }
+  if (Array.isArray(data.steps)) {
+    return "steps";
+  }
+  if (Array.isArray(data.questions)) {
+    return "quiz";
+  }
+  if (Array.isArray(data.cards)) {
+    return "flashcards";
+  }
+  if (Array.isArray(data.columns) && !Array.isArray(data.rows)) {
+    return "kanban";
+  }
+  if (Array.isArray(data.segments)) {
+    return "radial";
+  }
+  if (Array.isArray(data.nodes) || data.root) {
+    return "tree";
+  }
+  if (typeof data.severity === "string" && (typeof data.body === "string" || Array.isArray(data.highlights))) {
+    return "callout";
+  }
   if (Array.isArray(data.items) && data.items.length > 0) {
     const first = data.items[0];
-    if (first && typeof first === "object" && ("number" in first || "badge" in first)) {
-      return "cards";
+    if (first && typeof first === "object") {
+      if ("value" in first && ("delta" in first || "trend" in first || "spark" in first)) {
+        return "kpi";
+      }
+      if ("question" in first && ("answer" in first || "content" in first)) {
+        return "accordion";
+      }
+      if ("number" in first || "badge" in first) {
+        return "cards";
+      }
     }
     return "checklist";
   }

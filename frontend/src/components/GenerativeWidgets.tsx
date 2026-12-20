@@ -21,13 +21,40 @@ import {
   Zap,
 } from "lucide-react";
 
+import {
+  AccordionWidget,
+  CalloutWidget,
+  ComparisonWidget,
+  FlashcardsWidget,
+  KanbanWidget,
+  KpiWidget,
+  ProsConsWidget,
+  QuizWidget,
+  RadialWidget,
+  StepsWidget,
+  TabsWidget,
+  TreeWidget,
+} from "./ExtendedWidgets";
+
 export type WidgetFenceKind =
   | "diagram"
   | "calculator"
   | "chart"
   | "timeline"
   | "checklist"
-  | "cards";
+  | "cards"
+  | "kpi"
+  | "comparison"
+  | "proscons"
+  | "accordion"
+  | "tabs"
+  | "steps"
+  | "quiz"
+  | "flashcards"
+  | "tree"
+  | "kanban"
+  | "callout"
+  | "radial";
 
 export const WIDGET_FENCE_KINDS = new Set<string>([
   "diagram",
@@ -36,9 +63,21 @@ export const WIDGET_FENCE_KINDS = new Set<string>([
   "timeline",
   "checklist",
   "cards",
+  "kpi",
+  "comparison",
+  "proscons",
+  "accordion",
+  "tabs",
+  "steps",
+  "quiz",
+  "flashcards",
+  "tree",
+  "kanban",
+  "callout",
+  "radial",
 ]);
 
-function renderWidgetIcon(iconName?: string, className = "h-4 w-4"): ReactNode {
+export function renderWidgetIcon(iconName?: string, className = "h-4 w-4"): ReactNode {
   switch ((iconName || "").toLowerCase().trim()) {
     case "cpu":
     case "ai":
@@ -457,7 +496,7 @@ interface CalcOutput {
 
 type WidgetAccent = "blue" | "indigo" | "emerald" | "amber" | "violet" | "rose";
 
-const ACCENT_CLASSES: Record<
+export const ACCENT_CLASSES: Record<
   WidgetAccent,
   { text: string; bar: string; thumb: string; softBg: string }
 > = {
@@ -499,7 +538,7 @@ const ACCENT_CLASSES: Record<
   },
 };
 
-function resolveWidgetAccent(requested: unknown, contextText: string): WidgetAccent {
+export function resolveWidgetAccent(requested: unknown, contextText: string): WidgetAccent {
   if (typeof requested === "string") {
     const norm = requested.trim().toLowerCase();
     if (norm in ACCENT_CLASSES) {
@@ -1213,6 +1252,30 @@ export function GenerativeWidget({
       return <ChecklistWidget data={data} />;
     case "cards":
       return <CardsWidget data={data} />;
+    case "kpi":
+      return <KpiWidget data={data} />;
+    case "comparison":
+      return <ComparisonWidget data={data} />;
+    case "proscons":
+      return <ProsConsWidget data={data} />;
+    case "accordion":
+      return <AccordionWidget data={data} />;
+    case "tabs":
+      return <TabsWidget data={data} />;
+    case "steps":
+      return <StepsWidget data={data} />;
+    case "quiz":
+      return <QuizWidget data={data} />;
+    case "flashcards":
+      return <FlashcardsWidget data={data} />;
+    case "tree":
+      return <TreeWidget data={data} />;
+    case "kanban":
+      return <KanbanWidget data={data} />;
+    case "callout":
+      return <CalloutWidget data={data} />;
+    case "radial":
+      return <RadialWidget data={data} />;
   }
 }
 
@@ -1224,6 +1287,18 @@ export function WidgetLoadingCard({ kind }: { kind: string }) {
     timeline: "Building roadmap timeline…",
     checklist: "Preparing interactive checklist…",
     cards: "Formatting structured breakdown…",
+    kpi: "Building KPI scoreboard…",
+    comparison: "Building comparison matrix…",
+    proscons: "Analyzing pros & cons…",
+    accordion: "Organizing interactive Q&A…",
+    tabs: "Preparing multi-tab breakdown…",
+    steps: "Building step-by-step playbook…",
+    quiz: "Creating interactive knowledge check…",
+    flashcards: "Preparing study flashcards…",
+    tree: "Building hierarchy explorer…",
+    kanban: "Organizing action board…",
+    callout: "Highlighting key takeaway…",
+    radial: "Generating distribution breakdown…",
   };
   return (
     <div className="flex items-center gap-2.5 rounded-[var(--rb-r-lg)] border border-zinc-200 bg-zinc-50/70 px-4 py-3 text-xs text-zinc-500 dark:border-white/[0.08] dark:bg-[#141417] dark:text-zinc-400">
