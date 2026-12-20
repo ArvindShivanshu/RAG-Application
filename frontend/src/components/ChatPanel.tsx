@@ -223,8 +223,7 @@ export function ChatPanel({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
-  const [pendingFollowUpId, setPendingFollowUpId] = useState<string | null>(null);
-  const followUpTimerRef = useRef<number | null>(null);
+  const [dismissedFollowUps, setDismissedFollowUps] = useState<Record<string, boolean>>({});
   const [shareModalTarget, setShareModalTarget] = useState<{
     open: boolean;
     messageId: string | null;
@@ -261,22 +260,10 @@ export function ChatPanel({
     setShowScrollToBottom(distanceFromBottom > 160);
   };
 
-  useEffect(() => {
-    return () => {
-      if (followUpTimerRef.current !== null) {
-        window.clearTimeout(followUpTimerRef.current);
-      }
-    };
-  }, []);
-
   const handleFollowUpClick = (entryId: string, followUpText: string) => {
-    if (isQuerying || pendingFollowUpId !== null) return;
-    setPendingFollowUpId(entryId);
-    followUpTimerRef.current = window.setTimeout(() => {
-      followUpTimerRef.current = null;
-      setPendingFollowUpId(null);
-      void onSendQuestion(toFollowUpPrompt(followUpText));
-    }, 220);
+    if (isQuerying) return;
+    setDismissedFollowUps((prev) => ({ ...prev, [entryId]: true }));
+    void onSendQuestion(toFollowUpPrompt(followUpText));
   };
 
   const scrollToBottom = () => {
@@ -792,29 +779,21 @@ export function ChatPanel({
                             )}
 
                             {!isSharedView && !entry.isStreaming && parsed.followUp && (
-                              <div className="mt-2.5 border-t border-zinc-200/80 pt-2.5 dark:border-white/[0.08]">
+                              <div
+                                className={`overflow-hidden transition-all duration-200 ease-out ${
+                                  dismissedFollowUps[entry.id]
+                                    ? "mt-0 max-h-0 border-t-0 pt-0 opacity-0 -translate-y-1 pointer-events-none"
+                                    : "mt-2.5 max-h-32 border-t border-zinc-200/80 pt-2.5 opacity-100 translate-y-0 dark:border-white/[0.08]"
+                                }`}
+                              >
                                 <button
                                   type="button"
-                                  disabled={isQuerying || pendingFollowUpId !== null}
+                                  disabled={isQuerying || Boolean(dismissedFollowUps[entry.id])}
                                   onClick={() => handleFollowUpClick(entry.id, parsed.followUp!)}
-                                  className={`group/followup inline-flex max-w-full cursor-pointer items-start gap-2 rounded-[var(--rb-r-md)] border px-3 py-2 text-left text-xs transition-all duration-200 disabled:cursor-not-allowed ${
-                                    pendingFollowUpId === entry.id
-                                      ? "scale-[0.985] border-zinc-400 bg-zinc-100 text-zinc-950 opacity-75 dark:border-white/25 dark:bg-white/[0.09] dark:text-white"
-                                      : "border-zinc-200 bg-zinc-50 text-zinc-700 hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-50 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:border-white/20 dark:hover:bg-white/[0.07] dark:hover:text-white"
-                                  }`}
+                                  className="group/followup inline-flex max-w-full cursor-pointer items-start gap-2 rounded-[var(--rb-r-md)] border border-zinc-200 bg-zinc-50 px-3 py-2 text-left text-xs text-zinc-700 transition-all duration-150 hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-950 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-zinc-300 dark:hover:border-white/20 dark:hover:bg-white/[0.07] dark:hover:text-white"
                                 >
-                                  {pendingFollowUpId === entry.id ? (
-                                    <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-zinc-600 dark:text-zinc-300" />
-                                  ) : (
-                                    <CornerDownRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400 transition group-hover/followup:translate-x-0.5 group-hover/followup:text-zinc-700 dark:text-zinc-500 dark:group-hover/followup:text-zinc-200" />
-                                  )}
-                                  <span
-                                    className={`leading-relaxed transition-transform duration-200 ${
-                                      pendingFollowUpId === entry.id ? "translate-x-0.5" : ""
-                                    }`}
-                                  >
-                                    {parsed.followUp}
-                                  </span>
+                                  <CornerDownRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-400 transition group-hover/followup:translate-x-0.5 group-hover/followup:text-zinc-700 dark:text-zinc-500 dark:group-hover/followup:text-zinc-200" />
+                                  <span className="leading-relaxed">{parsed.followUp}</span>
                                 </button>
                               </div>
                             )}
