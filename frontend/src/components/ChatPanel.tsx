@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  ArrowDown,
   ArrowUp,
   Bot,
   Check,
@@ -221,6 +222,7 @@ export function ChatPanel({
   const [pendingImages, setPendingImages] = useState<ImageAttachment[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [shareModalTarget, setShareModalTarget] = useState<{
     open: boolean;
     messageId: string | null;
@@ -239,9 +241,30 @@ export function ChatPanel({
 
   useEffect(() => {
     const el = scrollContainerRef.current;
-    if (!el || messages.length === 0) return;
-    el.scrollTop = el.scrollHeight;
+    if (!el || messages.length === 0) {
+      setShowScrollToBottom(false);
+      return;
+    }
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (distanceFromBottom <= 200) {
+      el.scrollTop = el.scrollHeight;
+      setShowScrollToBottom(false);
+    }
   }, [messages, isQuerying]);
+
+  const handleScroll = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setShowScrollToBottom(distanceFromBottom > 160);
+  };
+
+  const scrollToBottom = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    setShowScrollToBottom(false);
+  };
 
   const appendImageFiles = async (files: FileList | File[]) => {
     const list = Array.from(files).filter((f) => f.type.startsWith("image/"));
@@ -568,10 +591,12 @@ export function ChatPanel({
         </div>
       </header>
 
-      <div
-        ref={scrollContainerRef}
-        className="min-h-0 flex-1 overflow-y-auto px-3.5 py-4 sm:px-8 sm:py-5"
-      >
+      <div className="relative min-h-0 flex-1 flex flex-col">
+        <div
+          ref={scrollContainerRef}
+          onScroll={handleScroll}
+          className="min-h-0 flex-1 overflow-y-auto px-3.5 py-4 sm:px-8 sm:py-5"
+        >
         <div className="mx-auto flex min-h-full max-w-3xl flex-col">
           {messages.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center py-6 text-center sm:py-8">
@@ -771,6 +796,20 @@ export function ChatPanel({
             </div>
           )}
         </div>
+        </div>
+
+        {showScrollToBottom && messages.length > 0 && (
+          <button
+            type="button"
+            onClick={scrollToBottom}
+            aria-label="Jump to latest messages"
+            title="Jump to latest"
+            className="absolute bottom-3 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-zinc-200 bg-white/95 px-3 py-1.5 text-[11px] font-medium text-zinc-700 shadow-md backdrop-blur-xs transition hover:bg-zinc-50 hover:text-zinc-950 dark:border-white/[0.12] dark:bg-[#18181b]/95 dark:text-zinc-200 dark:hover:bg-zinc-800 dark:hover:text-white"
+          >
+            <ArrowDown className="h-3.5 w-3.5" />
+            <span>Jump to latest</span>
+          </button>
+        )}
       </div>
 
       {messages.length > 0 && !isSharedView && (

@@ -531,7 +531,7 @@ export function DocumentSidebar({
                     <div
                       key={chat.id}
                       className={`group flex items-center justify-between gap-1.5 rounded-[var(--rb-r-md)] border px-2.5 py-1.5 transition ${isActive
-                        ? "border-zinc-300 bg-white text-zinc-950 shadow-2xs dark:border-white/[0.14] dark:bg-white/[0.07] dark:text-white dark:shadow-none"
+                        ? "border-zinc-300 bg-white text-zinc-950 dark:border-white/[0.14] dark:bg-white/[0.07] dark:text-white"
                         : "border-transparent text-zinc-600 hover:border-zinc-200 hover:bg-white/80 hover:text-zinc-950 dark:text-zinc-400 dark:hover:border-white/[0.06] dark:hover:bg-white/[0.03] dark:hover:text-zinc-200"
                         }`}
                     >
@@ -593,7 +593,7 @@ export function DocumentSidebar({
               onResizeWidth(clampWidth(sidebarWidth - 16));
             }
           }}
-          className={`hidden md:block absolute -right-1 inset-y-0 z-20 w-2 cursor-col-resize select-none transition-colors focus-visible:outline-none focus-visible:bg-zinc-400/70 dark:focus-visible:bg-white/30 ${isResizing
+          className={`hidden md:block absolute -right-1 inset-y-0 z-20 w-2 cursor-col-resize select-none transition-colors ${isResizing
             ? "bg-zinc-400/50 dark:bg-white/25"
             : "hover:bg-zinc-300/60 dark:hover:bg-white/15"
             }`}
